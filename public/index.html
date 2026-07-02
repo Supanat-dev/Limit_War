@@ -12,8 +12,8 @@
   <!-- ========== HOME ========== -->
   <section id="screen-home" class="screen active">
     <div class="home-card">
-      <h1 class="logo">Math<span>Action</span></h1>
-      <p class="tagline">Limit Battle — ตอบลิมิตให้ไว แล้วบุกฐานคู่แข่ง!</p>
+      <h1 class="logo">Limit<span>War</span></h1>
+      <p class="tagline">ตอบลิมิตให้ไว แล้วบุกฐานคู่แข่ง!</p>
       <input id="name-input" type="text" maxlength="16" placeholder="ชื่อผู้เล่นของคุณ" autocomplete="off">
       <button id="btn-create" class="btn btn-primary">สร้างห้องใหม่</button>
       <div class="divider"><span>หรือ</span></div>
@@ -21,6 +21,7 @@
         <input id="code-input" type="text" maxlength="5" placeholder="รหัสห้อง" autocomplete="off">
         <button id="btn-join" class="btn btn-outline">เข้าร่วม</button>
       </div>
+      <button id="btn-how-to-play" class="btn btn-ghost" style="margin-top: 8px;">📖 วิธีเล่น / กติกา</button>
       <p id="home-error" class="error-msg"></p>
     </div>
   </section>
@@ -103,6 +104,41 @@
       <div id="target-list" class="target-list"></div>
       <button id="btn-target-random" class="btn btn-outline">🎲 สุ่มเป้าหมาย</button>
       <button id="btn-target-cancel" class="btn btn-ghost">ยกเลิก</button>
+    </div>
+  </div>
+
+  <!-- How to play modal -->
+  <div id="modal-tutorial" class="modal hidden">
+    <div class="modal-box" style="text-align: left; max-height: 85vh; overflow-y: auto;">
+      <h3 style="text-align: center; margin-bottom: 12px; font-size: 1.4rem;">📖 วิธีเล่น Limit War</h3>
+      <div style="font-size: 0.95rem; line-height: 1.5; color: var(--text); display: flex; flex-direction: column; gap: 10px;">
+        <p><strong>เป้าหมาย:</strong> ตอบโจทย์คณิตศาสตร์ (เรื่องลิมิต) เพื่อสะสมเหรียญ แล้วซื้อยูนิตไปตีฐานฝั่งตรงข้ามให้แตก!</p>
+        
+        <p><strong>โหมดการเล่น:</strong></p>
+        <ul style="padding-left: 20px;">
+          <li><strong>Team Mode:</strong> แบ่ง 2 ทีม (A และ B) ช่วยกันทำลายฐานอีกฝั่ง</li>
+          <li><strong>Solo Mode:</strong> ตัวใครตัวมัน สุ่มหรือเลือกเป้าหมายโจมตี ใครอยู่รอดคนสุดท้ายชนะ</li>
+        </ul>
+
+        <p><strong>วิธีสะสมเหรียญ 🪙:</strong></p>
+        <ul style="padding-left: 20px;">
+          <li>เลือกระดับความยากของโจทย์ที่ด้านบนจอ (Lv.1, Lv.2, Lv.3, แบบพิมพ์ตอบ)</li>
+          <li>ตอบถูก ได้รับเหรียญตามระดับความยาก</li>
+          <li>ตอบผิด! จะถูกแช่แข็ง (Cooldown) กดโจทย์ระดับนั้นไม่ได้ชั่วคราว</li>
+        </ul>
+
+        <p><strong>ร้านค้า (Shop):</strong></p>
+        <ul style="padding-left: 20px;">
+          <li>🛸 <strong>Mini Drone:</strong> ถูกและเร็ว แต่เลือดน้อย</li>
+          <li>🤖 <strong>Shield Mech:</strong> หุ่นเกราะหนา เดินช้า ใช้เป็นตัวแทงก์</li>
+          <li>💥 <strong>Limit Breaker:</strong> บอสพลังทำลายล้างสูง! เลือดเยอะมาก</li>
+          <li>🔫 <strong>Laser Turret:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 15 วิ)</li>
+          <li>🧱 <strong>Firewall:</strong> กำแพงป้องกันฐาน บล็อกศัตรูไม่ให้เข้าถึงฐาน</li>
+          <li>🌫️ <strong>DDoS Fog (ป่วน):</strong> สร้างหมอกบังโจทย์ฝ่ายตรงข้าม 8 วินาที</li>
+          <li>🔄 <strong>Shuffle (ป่วน):</strong> สลับตำแหน่งปุ่มคำตอบฝ่ายตรงข้าม 5 วินาที</li>
+        </ul>
+      </div>
+      <button id="btn-close-tutorial" class="btn btn-primary" style="margin-top: 16px;">เข้าใจแล้ว!</button>
     </div>
   </div>
 

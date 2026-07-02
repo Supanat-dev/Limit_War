@@ -101,6 +101,13 @@ bindTap($('btn-join'), () => {
   });
 });
 
+bindTap($('btn-how-to-play'), () => {
+  $('modal-tutorial').classList.remove('hidden');
+});
+bindTap($('btn-close-tutorial'), () => {
+  $('modal-tutorial').classList.add('hidden');
+});
+
 // ---------- LOBBY ----------
 socket.on('room:state', (room) => {
   state.isHost = room.hostId === state.you;

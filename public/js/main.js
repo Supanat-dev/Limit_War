@@ -47,18 +47,9 @@ function texHtml(tex, displayMode) {
   }
 }
 
-// touchstart-first tap binding — kills the 300ms mobile delay.
+// We rely on CSS touch-action: manipulation to remove the 300ms delay.
 function bindTap(el, fn) {
-  let touched = false;
-  el.addEventListener('touchstart', (e) => {
-    touched = true;
-    e.preventDefault();
-    fn(e);
-  }, { passive: false });
-  el.addEventListener('click', (e) => {
-    if (touched) { touched = false; return; }
-    fn(e);
-  });
+  el.addEventListener('click', fn);
 }
 
 function showScreen(id) {
@@ -540,7 +531,16 @@ bindTap($('btn-home'), () => location.reload());
 
 socket.on('disconnect', () => {
   if (document.querySelector('#screen-game.active') || document.querySelector('#screen-lobby.active')) {
-    toast('การเชื่อมต่อหลุด กำลังกลับหน้าแรก...');
-    setTimeout(() => location.reload(), 1500);
+    toast('การเชื่อมต่อไม่เสถียร กำลังพยายามเชื่อมต่อใหม่...', 3000);
+  }
+});
+
+socket.on('connect', () => {
+  // If we reconnected but the session was lost, reload if we were in game.
+  if (state.you && !socket.recovered) {
+    if (document.querySelector('#screen-game.active') || document.querySelector('#screen-lobby.active')) {
+      toast('หมดเวลาเชื่อมต่อ กลับสู่หน้าแรก...', 1500);
+      setTimeout(() => location.reload(), 1500);
+    }
   }
 });

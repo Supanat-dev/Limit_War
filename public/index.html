@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Math Action-Strategy — Limit Battle</title>
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- ========== HOME ========== -->
+  <section id="screen-home" class="screen active">
+    <div class="home-card">
+      <h1 class="logo">Math<span>Action</span></h1>
+      <p class="tagline">Limit Battle — ตอบลิมิตให้ไว แล้วบุกฐานคู่แข่ง!</p>
+      <input id="name-input" type="text" maxlength="16" placeholder="ชื่อผู้เล่นของคุณ" autocomplete="off">
+      <button id="btn-create" class="btn btn-primary">สร้างห้องใหม่</button>
+      <div class="divider"><span>หรือ</span></div>
+      <div class="join-row">
+        <input id="code-input" type="text" maxlength="5" placeholder="รหัสห้อง" autocomplete="off">
+        <button id="btn-join" class="btn btn-outline">เข้าร่วม</button>
+      </div>
+      <p id="home-error" class="error-msg"></p>
+    </div>
+  </section>
+
+  <!-- ========== LOBBY ========== -->
+  <section id="screen-lobby" class="screen">
+    <div class="lobby-card">
+      <p class="lobby-label">รหัสห้อง</p>
+      <h2 id="lobby-code" class="room-code">-----</h2>
+      <div id="mode-select" class="mode-select">
+        <button id="mode-team" class="btn mode-btn selected" data-mode="team">
+          <strong>Team Mode</strong><small>แบ่ง 2 ทีม ทุบฐานฝ่ายตรงข้าม</small>
+        </button>
+        <button id="mode-solo" class="btn mode-btn" data-mode="solo">
+          <strong>Solo (Battle Royale)</strong><small>ตัวใครตัวมัน คนสุดท้ายชนะ</small>
+        </button>
+      </div>
+      <p class="lobby-label">ผู้เล่นในห้อง (<span id="player-count">0</span>/46)</p>
+      <div id="lobby-players" class="lobby-players"></div>
+      <button id="btn-start" class="btn btn-primary">เริ่มเกม</button>
+      <p id="lobby-hint" class="hint"></p>
+    </div>
+  </section>
+
+  <!-- ========== GAME ========== -->
+  <section id="screen-game" class="screen">
+    <!-- Arena: canvas battle field + HP bars / leaderboard -->
+    <div id="arena-zone">
+      <div id="hp-bars"></div>
+      <canvas id="arena"></canvas>
+    </div>
+
+    <!-- Math zone -->
+    <div id="math-zone">
+      <div class="math-header">
+        <div id="coin-display" class="coin-display">🪙 <span id="coins">0</span></div>
+        <div id="level-select" class="level-select">
+          <button class="btn level-btn" data-level="1">Lv.1<small>+15</small></button>
+          <button class="btn level-btn" data-level="2">Lv.2<small>+30</small></button>
+          <button class="btn level-btn" data-level="3">Lv.3<small>+70</small></button>
+          <button class="btn level-btn" data-level="type">พิมพ์<small>+150</small></button>
+        </div>
+      </div>
+      <div id="math-body">
+        <div id="question" class="question">เลือกระดับความยากเพื่อรับโจทย์</div>
+        <div id="choices" class="choices"></div>
+        <div id="type-answer" class="type-answer hidden">
+          <input id="answer-input" type="text" inputmode="decimal" placeholder="พิมพ์คำตอบ เช่น 5 หรือ 2/3" autocomplete="off">
+          <button id="btn-submit-answer" class="btn btn-primary">ตอบ</button>
+        </div>
+        <div id="feedback" class="feedback"></div>
+      </div>
+    </div>
+
+    <!-- Shop -->
+    <div id="shop-zone">
+      <div id="shop-items" class="shop-items"></div>
+    </div>
+
+    <!-- spectator overlay when eliminated -->
+    <div id="dead-overlay" class="dead-overlay hidden">
+      <h2>คุณถูกกำจัดแล้ว 💀</h2>
+      <p>อยู่ชมเกมต่อได้จนจบ</p>
+    </div>
+  </section>
+
+  <!-- ========== END ========== -->
+  <section id="screen-end" class="screen">
+    <div class="end-card">
+      <h2 id="end-title">จบเกม</h2>
+      <p id="end-detail"></p>
+      <button id="btn-home" class="btn btn-primary">กลับหน้าแรก</button>
+    </div>
+  </section>
+
+  <!-- target picker (solo mode) -->
+  <div id="modal-target" class="modal hidden">
+    <div class="modal-box">
+      <h3 id="target-title">เลือกเป้าหมาย</h3>
+      <div id="target-list" class="target-list"></div>
+      <button id="btn-target-random" class="btn btn-outline">🎲 สุ่มเป้าหมาย</button>
+      <button id="btn-target-cancel" class="btn btn-ghost">ยกเลิก</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/vendor/katex/katex.min.js"></script>
+  <script src="js/canvas.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

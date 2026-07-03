@@ -1,11 +1,17 @@
 // Room: in-memory, server-authoritative game state + coarse tick loop.
-// The server decides OUTCOMES only (deaths, base hits, coins). Clients receive
-// trigger events and animate everything locally — no per-frame position sync.
+// Units live on a flat XZ plane. The server simulates movement, aggro chasing
+// and unit-vs-unit combat at TICK_MS resolution and broadcasts trigger events
+// (spawn / aggro / combat / death / base hits) plus a compact position sync
+// each tick. Clients animate smoothly in between — no per-frame streaming.
 
-const { SHOP, GAME } = require('./constants');
+const { SHOP, GAME, ARENA } = require('./constants');
 const { generateQuestion, checkTypedAnswer } = require('./mathEngine');
 
 let unitIdCounter = 1;
+
+function dist2d(ax, az, bx, bz) {
+  return Math.hypot(bx - ax, bz - az);
+}
 
 class Room {
   constructor(io, code, hostId) {
@@ -16,9 +22,10 @@ class Room {
     this.state = 'lobby'; // 'lobby' | 'playing' | 'ended'
     this.players = new Map(); // socketId -> player
     this.teams = null;
-    this.units = new Map(); // unitId -> unit
+    this.units = new Map(); // unitId -> unit (positional, see spawnUnit)
     this.turrets = []; // { id, defender, dps, expiresAt }
-    this.walls = new Map(); // defender -> { id, hp, maxHp } — blocks units from reaching the base until destroyed
+    this.walls = new Map(); // defender -> { id, hp, maxHp } — ring blocking the base until destroyed
+    this.basePos = new Map(); // defender ('A'|'B'|playerId) -> { x, z }
     this.loop = null;
   }
 
@@ -68,11 +75,19 @@ class Room {
         A: { hp: GAME.TEAM_BASE_HP, maxHp: GAME.TEAM_BASE_HP },
         B: { hp: GAME.TEAM_BASE_HP, maxHp: GAME.TEAM_BASE_HP },
       };
+      this.basePos.set('A', { x: -ARENA.TEAM_BASE_X, z: 0 });
+      this.basePos.set('B', { x: ARENA.TEAM_BASE_X, z: 0 });
     } else {
-      for (const p of list) {
+      // solo: bases evenly spaced on a circle
+      list.forEach((p, i) => {
         p.baseHp = GAME.SOLO_BASE_HP;
         p.maxBaseHp = GAME.SOLO_BASE_HP;
-      }
+        const a = (i / list.length) * Math.PI * 2;
+        this.basePos.set(p.id, {
+          x: Math.round(Math.cos(a) * ARENA.SOLO_RADIUS * 100) / 100,
+          z: Math.round(Math.sin(a) * ARENA.SOLO_RADIUS * 100) / 100,
+        });
+      });
     }
 
     const publicPlayers = list.map((p) => ({
@@ -80,10 +95,22 @@ class Room {
       hp: p.baseHp, maxHp: p.maxBaseHp, alive: true,
     }));
 
+    const arena = {
+      size: ARENA.SIZE,
+      baseRadius: ARENA.BASE_RADIUS,
+      wallRadius: ARENA.WALL_RADIUS,
+      combatRadius: ARENA.COMBAT_RADIUS,
+      bases: [...this.basePos.entries()].map(([defender, pos]) => ({
+        defender, x: pos.x, z: pos.z,
+        name: this.players.has(defender) ? this.players.get(defender).name : null,
+      })),
+    };
+
     for (const p of list) {
       this.io.to(p.id).emit('game:start', {
         mode: this.mode,
         shop: SHOP,
+        arena,
         you: p.id,
         coins: p.coins,
         players: publicPlayers,
@@ -161,6 +188,31 @@ class Room {
     return enemies[Math.floor(Math.random() * enemies.length)];
   }
 
+  spawnUnit(p, itemId, item, defender, events) {
+    const home = this.mode === 'team' ? this.basePos.get(p.team) : this.basePos.get(p.id);
+    const goal = this.basePos.get(defender);
+    if (!home || !goal) return;
+    // spawn just outside own base, nudged toward the target with lateral jitter
+    const d = dist2d(home.x, home.z, goal.x, goal.z) || 1;
+    const nx = (goal.x - home.x) / d, nz = (goal.z - home.z) / d;
+    const jitter = (Math.random() - 0.5) * 12;
+    const id = `u${unitIdCounter++}`;
+    const u = {
+      id, type: itemId, ownerId: p.id, ownerName: p.name, team: p.team, defender,
+      x: home.x + nx * (ARENA.BASE_RADIUS + 4) - nz * jitter,
+      z: home.z + nz * (ARENA.BASE_RADIUS + 4) + nx * jitter,
+      hp: item.hp, maxHp: item.hp, dmg: item.dmg, dps: item.dps,
+      speed: item.speed, detect: item.detect,
+      state: 'MOVE', targetId: null,
+    };
+    this.units.set(id, u);
+    events.push({
+      t: 'unit:spawn', id, type: itemId, ownerId: p.id, ownerName: p.name,
+      team: p.team, defender, x: u.x, z: u.z,
+      hp: u.hp, maxHp: u.maxHp, speed: u.speed, detect: u.detect,
+    });
+  }
+
   buy(playerId, itemId, targetId) {
     const p = this.players.get(playerId);
     const item = SHOP[itemId];
@@ -178,15 +230,7 @@ class Room {
         if (!t) return { error: 'no_target' };
         defender = t.id;
       }
-      const id = `u${unitIdCounter++}`;
-      this.units.set(id, {
-        id, type: itemId, ownerId: p.id, defender,
-        hp: item.hp, dmg: item.dmg, travel: item.travel, progress: 0,
-      });
-      events.push({
-        t: 'unit:spawn', id, type: itemId, ownerId: p.id, ownerName: p.name,
-        team: p.team, defender, travel: item.travel, hp: item.hp,
-      });
+      this.spawnUnit(p, itemId, item, defender, events);
     } else if (itemId === 'turret') {
       const defender = this.mode === 'team' ? p.team : p.id;
       const id = `t${unitIdCounter++}`;
@@ -232,39 +276,89 @@ class Room {
     return { ok: true, coins: p.coins };
   }
 
-  // ---------- tick loop ----------
+  // ---------- tick loop (positional simulation) ----------
+
+  areEnemies(a, b) {
+    return this.mode === 'team' ? a.team !== b.team : a.ownerId !== b.ownerId;
+  }
 
   tick() {
     if (this.state !== 'playing') return;
     const now = Date.now();
     const dt = GAME.TICK_MS / 1000;
     const events = [];
+    const dead = new Set();
 
-    // turrets fire at the frontmost unit attacking their base
+    // --- turrets: zap the nearest unit attacking their base ---
     this.turrets = this.turrets.filter((t) => {
       if (t.expiresAt <= now) {
         events.push({ t: 'turret:expire', id: t.id });
         return false;
       }
-      let target = null;
+      const base = this.basePos.get(t.defender);
+      if (!base) return false;
+      let target = null, best = Infinity;
       for (const u of this.units.values()) {
-        if (u.defender === t.defender && (!target || u.progress > target.progress)) target = u;
+        if (u.defender !== t.defender || dead.has(u.id)) continue;
+        const d = dist2d(u.x, u.z, base.x, base.z);
+        if (d <= ARENA.TURRET_RANGE && d < best) { best = d; target = u; }
       }
       if (target) {
         target.hp -= t.dps * dt;
-        if (target.hp <= 0) {
-          this.units.delete(target.id);
-          events.push({ t: 'unit:die', id: target.id, by: t.id });
-        }
+        if (target.hp <= 0) dead.add(target.id);
       }
       return true;
     });
 
-    // move units; on arrival a wall absorbs the hit (and is consumed) before the base can be hurt
-    for (const u of [...this.units.values()]) {
-      u.progress += dt / u.travel;
-      if (u.progress >= 1) {
-        this.units.delete(u.id);
+    // --- units: aggro scan, chase/march, fight, arrive ---
+    for (const u of this.units.values()) {
+      if (dead.has(u.id)) continue;
+
+      // validate / acquire aggro target
+      let target = u.targetId ? this.units.get(u.targetId) : null;
+      if (!target || dead.has(target.id)) { target = null; u.targetId = null; if (u.state === 'ATTACK') u.state = 'MOVE'; }
+      if (!target && u.state === 'MOVE') {
+        let best = u.detect;
+        for (const v of this.units.values()) {
+          if (v.id === u.id || dead.has(v.id) || !this.areEnemies(u, v)) continue;
+          const d = dist2d(u.x, u.z, v.x, v.z);
+          if (d <= best) { best = d; target = v; }
+        }
+        if (target) {
+          u.targetId = target.id;
+          events.push({ t: 'unit:aggro', id: u.id, target: target.id });
+        }
+      }
+
+      if (target) {
+        const d = dist2d(u.x, u.z, target.x, target.z);
+        if (d <= ARENA.COMBAT_RADIUS) {
+          // collide → both lock in and trade damage over time
+          if (u.state !== 'ATTACK') {
+            u.state = 'ATTACK';
+            if (target.state === 'MOVE' && !target.targetId) {
+              target.targetId = u.id;
+              target.state = 'ATTACK';
+            }
+            events.push({ t: 'combat:start', a: u.id, b: target.id });
+          }
+          target.hp -= u.dps * dt;
+          if (target.hp <= 0) dead.add(target.id);
+        } else {
+          // steer toward the moving enemy
+          u.state = 'MOVE';
+          this.moveToward(u, target.x, target.z, ARENA.COMBAT_RADIUS, dt);
+        }
+        continue;
+      }
+
+      // no aggro → march on the defender's base (a standing wall blocks the way)
+      const goal = this.basePos.get(u.defender);
+      if (!goal) { dead.add(u.id); continue; }
+      const stopAt = this.walls.has(u.defender) ? ARENA.WALL_RADIUS : ARENA.BASE_RADIUS;
+      const arrived = this.moveToward(u, goal.x, goal.z, stopAt, dt);
+      if (arrived) {
+        dead.add(u.id); // the unit delivers its payload and is consumed
         const wall = this.walls.get(u.defender);
         if (wall) {
           wall.hp -= u.dmg;
@@ -281,8 +375,39 @@ class Room {
       }
     }
 
+    // --- flush deaths; survivors re-path automatically next tick ---
+    for (const id of dead) {
+      const u = this.units.get(id);
+      if (!u) continue;
+      this.units.delete(id);
+      events.push({ t: 'unit:die', id, x: Math.round(u.x * 10) / 10, z: Math.round(u.z * 10) / 10 });
+    }
+    for (const u of this.units.values()) {
+      if (u.targetId && !this.units.has(u.targetId)) { u.targetId = null; u.state = 'MOVE'; }
+    }
+
+    // --- compact position sync so clients can correct drift ---
+    if (this.units.size) {
+      const snap = [];
+      for (const u of this.units.values()) {
+        snap.push([u.id, Math.round(u.x * 10) / 10, Math.round(u.z * 10) / 10, Math.round(u.hp), u.targetId || 0]);
+      }
+      events.push({ t: 'sync', units: snap });
+    }
+
     if (events.length) this.io.to(this.code).emit('events', events);
     this.checkGameOver();
+  }
+
+  // Moves u toward (tx, tz), stopping `stopAt` away. Returns true when it gets there.
+  moveToward(u, tx, tz, stopAt, dt) {
+    const dx = tx - u.x, dz = tz - u.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= stopAt + 0.001) return true;
+    const step = Math.min(u.speed * dt, d - stopAt);
+    u.x += (dx / d) * step;
+    u.z += (dz / d) * step;
+    return d - step <= stopAt + 0.001;
   }
 
   damageBase(defender, dmg, events) {
@@ -306,11 +431,12 @@ class Room {
     for (const u of [...this.units.values()]) {
       if (u.defender === p.id) {
         this.units.delete(u.id);
-        events.push({ t: 'unit:die', id: u.id });
+        events.push({ t: 'unit:die', id: u.id, x: Math.round(u.x * 10) / 10, z: Math.round(u.z * 10) / 10 });
       }
     }
     this.turrets = this.turrets.filter((t) => t.defender !== p.id);
     this.walls.delete(p.id);
+    this.basePos.delete(p.id);
     events.push({ t: 'player:eliminated', id: p.id, name: p.name });
   }
 

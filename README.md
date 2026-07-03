@@ -4,8 +4,14 @@
 
 ## Tech Stack
 - **Backend:** Node.js + Express + Socket.io (Server-Authoritative, ไม่มี Database — เก็บสถานะห้องใน memory ทั้งหมด)
-- **Frontend:** Vanilla JavaScript + HTML5 Canvas + CSS3 (Pure White Theme, Mobile-First)
-- **Sync:** Event-Driven — เซิร์ฟเวอร์ส่งเฉพาะ trigger event (`unit:spawn`, `base:hp`, ฯลฯ) ฝั่ง client คำนวณอนิเมชันเอง ไม่ส่งพิกัดทุกเฟรม
+- **Frontend:** Vanilla JavaScript + Three.js (3D Open Arena, กล้อง Isometric) + KaTeX + CSS3 (Pure White Theme, Mobile-First)
+- **Sync:** Event-Driven — เซิร์ฟเวอร์จำลองสนามบนระนาบ XZ ที่ tick 250ms แล้วส่ง trigger event (`unit:spawn`, `unit:aggro`, `combat:start`, `base:hp`, ฯลฯ) พร้อม position sync แบบย่อ ฝั่ง client จำลองการเคลื่อนที่ลื่น ๆ ระหว่าง tick เอง ไม่สตรีมพิกัดทุกเฟรม
+
+## 3D Arena
+- สนามเปิดแบบไร้เลน (Gridless) — Team Mode ฐานอยู่สองฝั่ง / Solo ฐานทุกคนเรียงเป็นวงกลม
+- **Aggro Tracking:** ยูนิตทุกตัวมีรัศมีตรวจจับ ถ้าศัตรูเข้ามาใกล้จะเลี้ยวเข้าไล่ล่าอัตโนมัติ
+- **Unit Combat:** ยูนิตชนกันจะหยุดสู้กันแบบ damage-over-time ตัวที่รอดเดินหน้าบุกฐานต่อ
+- **FX:** Warp spawn (สเกล 0→1 + วงแหวนขยาย), ระเบิดเป็นเศษ 3D, HP bar ลอยแบบ billboard, หมุนหันตามทิศทางด้วย quaternion slerp
 
 ## วิธีรัน
 ```bash
@@ -45,12 +51,12 @@ npm start
 ```
 server/
   index.js       # Express + Socket.io event wiring
-  room.js        # Room class: สถานะห้อง + game loop (tick 250ms)
+  room.js        # Room class: สถานะห้อง + positional simulation (tick 250ms, aggro/combat)
   mathEngine.js  # คลังโจทย์ลิมิต 15 ข้อ + สุ่มตัวเลือกหลอก + ตรวจคำตอบ
-  constants.js   # ค่าสมดุลเกม (ราคา/HP/ดาเมจ/ระยะเวลา)
+  constants.js   # ค่าสมดุลเกม (ราคา/HP/ดาเมจ/ความเร็ว/รัศมี aggro)
 public/
   index.html     # 4 หน้าจอ: Home / Lobby / Game / End
   css/style.css  # Pure White Theme + Responsive (Portrait/Landscape)
-  js/canvas.js   # เรนเดอร์สนามรบ (อนิเมชันฝั่ง client ล้วน)
+  js/arena3d.js  # เรนเดอร์สนามรบ 3D ด้วย Three.js (อนิเมชัน/FX ฝั่ง client)
   js/main.js     # Socket client, Math Zone, Shop, Sabotage effects
 ```

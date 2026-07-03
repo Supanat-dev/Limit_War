@@ -1,4 +1,6 @@
 // Client controller: socket wiring, UI state, math zone, shop, sabotage effects.
+import { Arena } from './arena3d.js';
+
 const socket = io();
 
 // ---------- state ----------
@@ -177,7 +179,7 @@ socket.on('game:start', (g) => {
   renderShop();
   renderHpBars();
   updateCoins(state.coins);
-  Arena.startGame({ mode: g.mode, youId: state.you, yourTeam: state.yourTeam });
+  Arena.startGame({ mode: g.mode, youId: state.you, yourTeam: state.yourTeam, arena: g.arena });
   showScreen('screen-game');
 
   clearInterval(state.lockTicker);

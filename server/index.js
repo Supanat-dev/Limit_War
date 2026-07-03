@@ -22,6 +22,7 @@ const io = new Server(server, {
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
 app.use('/vendor/katex', express.static(path.join(__dirname, '..', 'node_modules', 'katex', 'dist')));
+app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build')));
 
 const rooms = new Map(); // code -> Room
 

@@ -134,7 +134,7 @@
           <li>💥 <strong>Limit Breaker:</strong> บอสพลังทำลายล้างสูง! เลือดเยอะมาก</li>
           <li>🔫 <strong>Laser Turret:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 15 วิ)</li>
           <li>🧱 <strong>Firewall:</strong> กำแพงป้องกันฐาน บล็อกศัตรูไม่ให้เข้าถึงฐาน</li>
-          <li>🌫️ <strong>DDoS Fog (ป่วน):</strong> สร้างหมอกบังโจทย์ฝ่ายตรงข้าม 8 วินาที</li>
+          <li>🌫️ <strong>DDoS Fog (ป่วน):</strong> สร้างหมอกบังโจทย์ฝ่ายตรงข้าม 6 วินาที</li>
           <li>🔄 <strong>Shuffle (ป่วน):</strong> สลับตำแหน่งปุ่มคำตอบฝ่ายตรงข้าม 5 วินาที</li>
         </ul>
       </div>
@@ -146,7 +146,9 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/vendor/katex/katex.min.js"></script>
-  <script src="js/canvas.js?v=2"></script>
-  <script src="js/main.js?v=2"></script>
+  <script type="importmap">
+    { "imports": { "three": "/vendor/three/three.module.min.js" } }
+  </script>
+  <script type="module" src="js/main.js?v=3"></script>
 </body>
 </html>

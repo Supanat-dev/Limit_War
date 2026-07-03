@@ -245,9 +245,11 @@ class Room {
     } else if (itemId === 'repair') {
       if (this.mode === 'team') {
         const base = this.teams[p.team];
+        if (base.hp >= base.maxHp) return { error: 'hp_full' };
         base.hp = Math.min(base.maxHp, base.hp + base.maxHp * item.healPct);
         events.push({ t: 'base:hp', defender: p.team, hp: base.hp, maxHp: base.maxHp, heal: true });
       } else {
+        if (p.baseHp >= p.maxBaseHp) return { error: 'hp_full' };
         p.baseHp = Math.min(p.maxBaseHp, p.baseHp + p.maxBaseHp * item.healPct);
         events.push({ t: 'base:hp', defender: p.id, hp: p.baseHp, maxHp: p.maxBaseHp, heal: true });
       }
@@ -332,11 +334,11 @@ class Room {
 
       if (target) {
         const d = dist2d(u.x, u.z, target.x, target.z);
-        if (d <= ARENA.COMBAT_RADIUS) {
+        if (d <= ARENA.COMBAT_RADIUS + 0.5) {
           // collide → both lock in and trade damage over time
           if (u.state !== 'ATTACK') {
             u.state = 'ATTACK';
-            if (target.state === 'MOVE' && !target.targetId) {
+            if (target.state === 'MOVE' && (!target.targetId || target.targetId === u.id)) {
               target.targetId = u.id;
               target.state = 'ATTACK';
             }

@@ -25,8 +25,11 @@ class Room {
     this.units = new Map(); // unitId -> unit (positional, see spawnUnit)
     this.turrets = []; // { id, defender, dps, expiresAt }
     this.walls = new Map(); // defender -> { id, hp, maxHp } — ring blocking the base until destroyed
+    this.wallCooldowns = new Map(); // defender -> timestamp (ms) — when the next purchase is allowed
     this.basePos = new Map(); // defender ('A'|'B'|playerId) -> { x, z }
     this.loop = null;
+    this.countdownTimer = null;
+    this.eliminationOrder = []; // solo mode — ids in the order players were knocked out
   }
 
   // ---------- lobby ----------
@@ -42,6 +45,7 @@ class Room {
       alive: true,
       locks: { 1: 0, 2: 0, 3: 0, type: 0 }, // per-level cooldown — locking one level leaves others playable
       question: null, // { public, secret }
+      stats: { correct: 0, wrong: 0, coinsEarned: 0, unitsSent: 0 },
     });
   }
 
@@ -64,16 +68,20 @@ class Room {
   start() {
     if (this.state !== 'lobby') return { error: 'already_started' };
     if (this.players.size < GAME.MIN_PLAYERS) return { error: 'not_enough_players' };
-    this.state = 'playing';
+    this.state = 'countdown'; // ticks/buying/answers stay locked out until the countdown ends
 
     const list = [...this.players.values()];
     if (this.mode === 'team') {
       // balanced random split into 2 teams
       const shuffled = list.slice().sort(() => Math.random() - 0.5);
       shuffled.forEach((p, i) => { p.team = i % 2 === 0 ? 'A' : 'B'; });
+      const sizeA = shuffled.filter((p) => p.team === 'A').length;
+      const sizeB = shuffled.filter((p) => p.team === 'B').length;
+      const hpA = GAME.TEAM_BASE_HP_PER_PLAYER * sizeA;
+      const hpB = GAME.TEAM_BASE_HP_PER_PLAYER * sizeB;
       this.teams = {
-        A: { hp: GAME.TEAM_BASE_HP, maxHp: GAME.TEAM_BASE_HP },
-        B: { hp: GAME.TEAM_BASE_HP, maxHp: GAME.TEAM_BASE_HP },
+        A: { hp: hpA, maxHp: hpA },
+        B: { hp: hpB, maxHp: hpB },
       };
       this.basePos.set('A', { x: -ARENA.TEAM_BASE_X, z: 0 });
       this.basePos.set('B', { x: ARENA.TEAM_BASE_X, z: 0 });
@@ -115,10 +123,16 @@ class Room {
         coins: p.coins,
         players: publicPlayers,
         teams: this.teams,
+        countdownMs: GAME.COUNTDOWN_MS,
       });
     }
 
-    this.loop = setInterval(() => this.tick(), GAME.TICK_MS);
+    this.countdownTimer = setTimeout(() => {
+      this.countdownTimer = null;
+      this.state = 'playing';
+      this.io.to(this.code).emit('game:go');
+      this.loop = setInterval(() => this.tick(), GAME.TICK_MS);
+    }, GAME.COUNTDOWN_MS);
     return { ok: true };
   }
 
@@ -126,7 +140,8 @@ class Room {
 
   requestQuestion(playerId, level) {
     const p = this.players.get(playerId);
-    if (!p || this.state !== 'playing' || !p.alive) return { error: 'invalid' };
+    // eliminated solo players may keep answering for practice (no reward) — see answerQuestion()
+    if (!p || this.state !== 'playing') return { error: 'invalid' };
     const lockedUntil = p.locks[level] || 0;
     if (Date.now() < lockedUntil) return { error: 'locked', level, lockedMs: lockedUntil - Date.now() };
     const q = generateQuestion(level);
@@ -137,7 +152,7 @@ class Room {
 
   answerQuestion(playerId, qid, answer) {
     const p = this.players.get(playerId);
-    if (!p || this.state !== 'playing' || !p.alive) return { error: 'invalid' };
+    if (!p || this.state !== 'playing') return { error: 'invalid' };
     if (!p.question || p.question.public.qid !== qid) return { error: 'no_question' };
 
     const { public: pub, secret } = p.question;
@@ -156,14 +171,20 @@ class Room {
     p.locks[pub.level] = Date.now() + secret.penalty;
 
     if (correct) {
-      p.coins += secret.reward;
+      // eliminated players (solo) practice for free — no base left to spend coins on
+      const reward = p.alive ? secret.reward : 0;
+      p.coins += reward;
+      p.stats.correct++;
+      p.stats.coinsEarned += reward;
       return {
-        ok: true, correct: true, reward: secret.reward, coins: p.coins,
-        level: pub.level, lockedMs: secret.penalty,
+        ok: true, correct: true, reward, coins: p.coins,
+        level: pub.level, lockedMs: secret.penalty, practice: !p.alive,
       };
     }
+    p.stats.wrong++;
     return {
       ok: true, correct: false, level: pub.level, lockedMs: secret.penalty,
+      practice: !p.alive,
       correctAnswer: pub.level === 'type' ? undefined : pub.choices[secret.correctIndex],
       correctAnswerTex: pub.level === 'type' ? undefined : pub.choicesTex[secret.correctIndex],
     };
@@ -239,6 +260,8 @@ class Room {
     } else if (itemId === 'firewall') {
       const defender = this.mode === 'team' ? p.team : p.id;
       if (this.walls.has(defender)) return { error: 'wall_exists' };
+      const cdUntil = this.wallCooldowns.get(defender) || 0;
+      if (Date.now() < cdUntil) return { error: 'wall_cooldown', remainSec: Math.ceil((cdUntil - Date.now()) / 1000) };
       const id = `w${unitIdCounter++}`;
       this.walls.set(defender, { id, hp: item.hp, maxHp: item.hp });
       events.push({ t: 'wall:spawn', id, defender, hp: item.hp, maxHp: item.hp, ownerName: p.name });
@@ -273,6 +296,7 @@ class Room {
       });
     }
 
+    if (item.kind === 'unit') p.stats.unitsSent++;
     p.coins -= item.cost;
     if (events.length) this.io.to(this.code).emit('events', events);
     return { ok: true, coins: p.coins };
@@ -366,7 +390,9 @@ class Room {
           wall.hp -= u.dmg;
           if (wall.hp <= 0) {
             this.walls.delete(u.defender);
-            events.push({ t: 'wall:destroyed', id: wall.id, unitId: u.id, defender: u.defender });
+            const cdSec = SHOP.firewall.cooldown || 30;
+            this.wallCooldowns.set(u.defender, Date.now() + cdSec * 1000);
+            events.push({ t: 'wall:destroyed', id: wall.id, unitId: u.id, defender: u.defender, cooldownSec: cdSec });
           } else {
             events.push({ t: 'wall:hit', id: wall.id, unitId: u.id, defender: u.defender, dmg: u.dmg, hp: wall.hp, maxHp: wall.maxHp });
           }
@@ -429,6 +455,7 @@ class Room {
 
   eliminate(p, events) {
     p.alive = false;
+    this.eliminationOrder.push(p.id);
     // clear units still marching toward the dead player
     for (const u of [...this.units.values()]) {
       if (u.defender === p.id) {
@@ -465,7 +492,31 @@ class Room {
   endGame(result) {
     this.state = 'ended';
     if (this.loop) { clearInterval(this.loop); this.loop = null; }
+    result.leaderboard = this.buildLeaderboard();
     this.io.to(this.code).emit('game:over', result);
+  }
+
+  // Post-game standings. Solo: ranked by survival order (last eliminated = better).
+  // Team: ranked by a simple MVP score (coins earned + units sent) so contribution shows.
+  buildLeaderboard() {
+    const list = [...this.players.values()];
+    if (this.mode === 'solo') {
+      const eliminatedLatestFirst = [...this.eliminationOrder].reverse();
+      return list
+        .map((p) => ({
+          id: p.id, name: p.name, team: p.team, alive: p.alive,
+          coinsEarned: p.stats.coinsEarned, correct: p.stats.correct, unitsSent: p.stats.unitsSent,
+          rank: p.alive ? 1 : eliminatedLatestFirst.indexOf(p.id) + 2,
+        }))
+        .sort((a, b) => a.rank - b.rank);
+    }
+    return list
+      .map((p) => ({
+        id: p.id, name: p.name, team: p.team, alive: true,
+        coinsEarned: p.stats.coinsEarned, correct: p.stats.correct, unitsSent: p.stats.unitsSent,
+        score: p.stats.coinsEarned + p.stats.unitsSent * 10,
+      }))
+      .sort((a, b) => b.score - a.score);
   }
 
   // ---------- leave / cleanup ----------
@@ -501,6 +552,7 @@ class Room {
 
   destroy() {
     if (this.loop) { clearInterval(this.loop); this.loop = null; }
+    if (this.countdownTimer) { clearTimeout(this.countdownTimer); this.countdownTimer = null; }
   }
 }
 

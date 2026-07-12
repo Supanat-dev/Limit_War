@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Math Action-Strategy — Limit Battle</title>
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="css/style.css?v=2">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
 
@@ -52,17 +52,22 @@
     <div id="arena-zone">
       <div id="hp-bars"></div>
       <canvas id="arena"></canvas>
+      <button id="btn-arena-fs" class="arena-fs-btn" title="ขยายสนามรบ">⛶</button>
     </div>
+
+    <!-- red pulse around the screen edge when your base is low -->
+    <div id="low-hp-vignette" class="hidden"></div>
 
     <!-- Math zone -->
     <div id="math-zone">
       <div class="math-header">
         <div id="coin-display" class="coin-display">🪙 <span id="coins">0</span></div>
+        <span id="practice-badge" class="practice-badge hidden">🎓 โหมดฝึกซ้อม</span>
         <div id="level-select" class="level-select">
-          <button class="btn level-btn" data-level="1">Lv.1<small>+15</small></button>
-          <button class="btn level-btn" data-level="2">Lv.2<small>+30</small></button>
-          <button class="btn level-btn" data-level="3">Lv.3<small>+70</small></button>
-          <button class="btn level-btn" data-level="type">พิมพ์<small>+150</small></button>
+          <button class="btn level-btn" data-level="1">Lv.1<small>+30</small></button>
+          <button class="btn level-btn" data-level="2">Lv.2<small>+50</small></button>
+          <button class="btn level-btn" data-level="3">Lv.3<small>+100</small></button>
+          <button class="btn level-btn" data-level="type">พิมพ์<small>+200</small></button>
         </div>
       </div>
       <div id="math-body">
@@ -81,11 +86,6 @@
       <div id="shop-items" class="shop-items"></div>
     </div>
 
-    <!-- spectator overlay when eliminated -->
-    <div id="dead-overlay" class="dead-overlay hidden">
-      <h2>คุณถูกกำจัดแล้ว 💀</h2>
-      <p>อยู่ชมเกมต่อได้จนจบ</p>
-    </div>
   </section>
 
   <!-- ========== END ========== -->
@@ -93,11 +93,50 @@
     <div class="end-card">
       <h2 id="end-title">จบเกม</h2>
       <p id="end-detail"></p>
+      <p class="lobby-label">🏅 สรุปผลผู้เล่น</p>
+      <div id="end-leaderboard" class="leaderboard"></div>
       <button id="btn-home" class="btn btn-primary">กลับหน้าแรก</button>
     </div>
   </section>
 
+  <!-- pre-game countdown -->
+  <div id="countdown-overlay" class="hidden">
+    <div id="countdown-number">3</div>
+    <div id="countdown-sub"></div>
+  </div>
+
   <!-- target picker (solo mode) -->
+  <!-- dev modal: no labels, no hints - invisible to players -->
+  <div id="modal-dev" class="modal hidden" style="z-index:9999">
+    <div class="modal-box" style="max-width:320px;text-align:center;border:2px solid #ff6b35;background:linear-gradient(135deg,#0d0d1a,#1a0d2e);">
+      <div style="font-size:2rem;margin-bottom:8px;">🛠️</div>
+      <div id="dev-step-pin" >
+        <p style="color:#ff6b35;font-weight:700;font-size:1.1rem;letter-spacing:2px;">DEVELOPER MODE</p>
+        <p style="color:#888;font-size:0.8rem;margin-bottom:16px;">Enter access code</p>
+        <div style="display:flex;gap:8px;justify-content:center;margin-bottom:12px;">
+          <input id="dev-pin-input" type="password" maxlength="5" placeholder="●●●●●"
+            style="width:120px;padding:10px;border-radius:8px;border:1px solid #ff6b35;background:#111;color:#fff;font-size:1.4rem;letter-spacing:6px;text-align:center;" />
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center;">
+          <button id="dev-pin-ok" class="btn btn-primary" style="background:#ff6b35;border-color:#ff6b35;">▶</button>
+          <button id="dev-pin-cancel" class="btn btn-ghost">✕</button>
+        </div>
+        <p id="dev-pin-error" style="color:#ff4444;font-size:0.8rem;margin-top:8px;min-height:1em;"></p>
+      </div>
+      <div id="dev-step-coins" class="hidden">
+        <p style="color:#ffd700;font-weight:700;font-size:1.1rem;">⚡ Set Coins</p>
+        <p style="color:#888;font-size:0.8rem;margin-bottom:16px;">Enter amount (1 – 999999)</p>
+        <input id="dev-coins-input" type="number" min="1" max="999999" placeholder="e.g. 9999"
+          style="width:160px;padding:10px;border-radius:8px;border:1px solid #ffd700;background:#111;color:#ffd700;font-size:1.3rem;text-align:center;" />
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:14px;">
+          <button id="dev-coins-ok" class="btn btn-primary" style="background:#ffd700;border-color:#ffd700;color:#000;">✔ SET</button>
+          <button id="dev-coins-cancel" class="btn btn-ghost">✕</button>
+        </div>
+        <p id="dev-coins-error" style="color:#ff4444;font-size:0.8rem;margin-top:8px;min-height:1em;"></p>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-target" class="modal hidden">
     <div class="modal-box">
       <h3 id="target-title">เลือกเป้าหมาย</h3>
@@ -132,8 +171,8 @@
           <li>🛸 <strong>Mini Drone:</strong> ถูกและเร็ว แต่เลือดน้อย</li>
           <li>🤖 <strong>Shield Mech:</strong> หุ่นเกราะหนา เดินช้า ใช้เป็นตัวแทงก์</li>
           <li>💥 <strong>Limit Breaker:</strong> บอสพลังทำลายล้างสูง! เลือดเยอะมาก</li>
-          <li>🔫 <strong>Laser Turret:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 15 วิ)</li>
-          <li>🧱 <strong>Firewall:</strong> กำแพงป้องกันฐาน บล็อกศัตรูไม่ให้เข้าถึงฐาน</li>
+          <li>🔫 <strong>Laser Turret:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 35 วิ)</li>
+          <li>🧱 <strong>Firewall:</strong> กำแพงป้องกันฐาน บล็อกศัตรูไม่ให้เข้าถึงฐาน (หลังพัง รอ 30 วิ)</li>
           <li>🌫️ <strong>DDoS Fog (ป่วน):</strong> สร้างหมอกบังโจทย์ฝ่ายตรงข้าม 6 วินาที</li>
           <li>🔄 <strong>Shuffle (ป่วน):</strong> สลับตำแหน่งปุ่มคำตอบฝ่ายตรงข้าม 5 วินาที</li>
         </ul>
@@ -149,6 +188,6 @@
   <script type="importmap">
     { "imports": { "three": "/vendor/three/three.module.min.js" } }
   </script>
-  <script type="module" src="js/main.js?v=3"></script>
+  <script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

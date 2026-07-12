@@ -21,10 +21,10 @@ const QUESTIONS = [
 
 // level → { choices, reward (coins), penalty (ms of UI lockout) }
 const LEVELS = {
-  1:      { choices: 2, reward: 15,  penalty: 3000 },
-  2:      { choices: 4, reward: 30,  penalty: 5000 },
-  3:      { choices: 6, reward: 70,  penalty: 10000 },
-  type:   { choices: 0, reward: 150, penalty: 20000 },
+  1:      { choices: 2, reward: 30,  penalty: 3000 },
+  2:      { choices: 4, reward: 50,  penalty: 5000 },
+  3:      { choices: 6, reward: 100, penalty: 10000 },
+  type:   { choices: 0, reward: 200, penalty: 20000 },
 };
 
 function fmtNumber(v) {

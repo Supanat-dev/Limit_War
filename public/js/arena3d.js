@@ -22,6 +22,8 @@ let layout = null; // { size, baseRadius, wallRadius, combatRadius, bases: [...]
 
 const bases = new Map();   // defender -> { group, x, z, flash, coreMat }
 const units = new Map();   // id -> unit render state (see spawnUnit)
+const CAM_POS = new THREE.Vector3(160, 190, 160);
+let camShake = 0;          // 0..1 — decays each frame, offsets the camera while > 0
 const turrets = new Map(); // id -> { group, defender, x, z, laser, expiresAt }
 const walls = new Map();   // defender -> { mesh, hp, maxHp }
 let particles = [];        // death shards
@@ -62,7 +64,7 @@ function buildScene() {
   scene.background = new THREE.Color(0xffffff);
 
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
-  camera.position.set(160, 190, 160); // isometric-style angle
+  camera.position.copy(CAM_POS); // isometric-style angle
   camera.lookAt(0, 0, 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xdfe6ee, 1.15));
@@ -432,6 +434,11 @@ function stepUnit(u, dt, now) {
   if (u.state === 'ATTACK') {
     const p = 1 + Math.sin(now / 70) * 0.07;
     u.mesh.scale.setScalar(p);
+    // clash sparks between the two fighters (throttled per unit)
+    const foe = u.targetId ? units.get(u.targetId) : null;
+    if (foe && Math.random() < dt * 4) {
+      burstShards((u.x + foe.x) / 2, 4 + Math.random() * 3, (u.z + foe.z) / 2, u.color, 3);
+    }
   } else if (u.mesh.scale.x !== 1) {
     u.mesh.scale.setScalar(1);
   }
@@ -505,6 +512,17 @@ function frame(now) {
   for (const u of units.values()) stepUnit(u, dt, now);
   stepTurrets(now);
   stepFx(dt);
+  // camera shake: random offset scaled by decaying intensity, snaps back when done
+  if (camShake > 0) {
+    camShake = Math.max(0, camShake - dt * 2.4);
+    const s = camShake * camShake * 7;
+    camera.position.set(
+      CAM_POS.x + (Math.random() - 0.5) * s,
+      CAM_POS.y + (Math.random() - 0.5) * s * 0.4,
+      CAM_POS.z + (Math.random() - 0.5) * s
+    );
+    if (camShake === 0) camera.position.copy(CAM_POS);
+  }
   renderer.render(scene, camera);
 }
 
@@ -525,6 +543,7 @@ export const Arena = {
     disposeScene();
     bases.clear(); units.clear(); turrets.clear(); walls.clear();
     particles = []; rings = [];
+    camShake = 0;
 
     buildScene();
     buildBases();
@@ -574,6 +593,7 @@ export const Arena = {
           const b = bases.get(u.defender);
           if (b) { b.flash = 1; spawnRing(b.x, b.z, COLORS.enemy, 10); }
           burstShards(u.x, 3, u.z, u.color, 14);
+          camShake = Math.min(1, camShake + (u.type === 'breaker' ? 0.9 : 0.4));
         }
         removeUnit(ev.id, false);
         break;

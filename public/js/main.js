@@ -1,5 +1,5 @@
 // Client controller: socket wiring, UI state, math zone, shop, sabotage effects.
-import { Arena } from './arena3d.js';
+import { Arena } from './arena3d.js?v=2';
 
 const socket = io();
 
@@ -77,6 +77,7 @@ const ERRORS = {
   no_target: 'ไม่มีเป้าหมายให้โจมตี',
   locked: 'ยังติดโทษอยู่ รอสักครู่',
   wall_exists: 'กำแพงยังไม่พัง วางซ้ำไม่ได้ตอนนี้',
+  wall_cooldown: 'กำแพงพังไปหยกๆ ต้องรอก่อน!',
   hp_full: 'เลือดเต็มแล้ว ไม่ต้องซ่อม!',
 };
 const errMsg = (e) => ERRORS[e] || 'เกิดข้อผิดพลาด: ' + e;
@@ -151,6 +152,54 @@ bindTap($('btn-start'), () => {
 // ---------- GAME START ----------
 Arena.init($('arena'));
 
+// expand/collapse the battle view (mobile portrait gives the arena only 25%)
+function setArenaFullscreen(on) {
+  $('arena-zone').classList.toggle('fs', on);
+  $('btn-arena-fs').textContent = on ? '✕' : '⛶';
+}
+bindTap($('btn-arena-fs'), () => {
+  setArenaFullscreen(!$('arena-zone').classList.contains('fs'));
+});
+
+// pre-game "3, 2, 1, ลุย!" countdown — purely visual, but timed to match the
+// server's own countdown so the shop/math zones unlock right as it finishes.
+let countdownTimer = null;
+function runCountdown(totalMs, subtitle) {
+  clearTimeout(countdownTimer);
+  const overlay = $('countdown-overlay');
+  const numEl = $('countdown-number');
+  const subEl = $('countdown-sub');
+  subEl.textContent = subtitle;
+  overlay.classList.remove('hidden');
+
+  let remaining = Math.max(1, Math.round((totalMs || 3000) / 1000));
+
+  const popNumber = (text, isGo) => {
+    numEl.textContent = text;
+    numEl.classList.toggle('go', isGo);
+    numEl.style.animation = 'none';
+    void numEl.offsetWidth; // restart the pop animation
+    numEl.style.animation = '';
+  };
+
+  const tick = () => {
+    if (remaining > 0) {
+      popNumber(remaining, false);
+      remaining--;
+      countdownTimer = setTimeout(tick, 1000);
+    } else {
+      popNumber('ลุย!', true);
+      countdownTimer = setTimeout(() => overlay.classList.add('hidden'), 600);
+    }
+  };
+  tick();
+}
+
+socket.on('game:go', () => {
+  clearTimeout(countdownTimer);
+  $('countdown-overlay').classList.add('hidden');
+});
+
 socket.on('game:start', (g) => {
   state.mode = g.mode;
   state.shop = g.shop;
@@ -166,7 +215,9 @@ socket.on('game:start', (g) => {
   const me = state.players.get(state.you);
   state.yourTeam = me ? me.team : null;
 
-  $('dead-overlay').classList.add('hidden');
+  $('shop-zone').classList.remove('dead');
+  $('practice-badge').classList.add('hidden');
+  setArenaFullscreen(false);
   $('question').textContent = 'เลือกระดับความยากเพื่อรับโจทย์';
   $('choices').innerHTML = '';
   $('type-answer').classList.add('hidden');
@@ -186,11 +237,15 @@ socket.on('game:start', (g) => {
   clearInterval(state.lockTicker);
   state.lockTicker = setInterval(tickLevelLocks, 300);
 
-  if (g.mode === 'team') toast(`คุณอยู่ทีม ${state.yourTeam === 'A' ? '🔵 A' : '🟠 B'}`);
+  const subtitle = g.mode === 'team'
+    ? `ทีมของคุณ: ${state.yourTeam === 'A' ? '🔵 ทีม A' : '🟠 ทีม B'}`
+    : 'โหมด Solo — ตัวใครตัวมัน!';
+  runCountdown(g.countdownMs, subtitle);
 });
 
 // ---------- HP BARS / LEADERBOARD ----------
 function renderHpBars() {
+  updateLowHpVignette();
   const wrap = $('hp-bars');
   wrap.innerHTML = '';
   wrap.classList.toggle('solo', state.mode === 'solo');
@@ -224,6 +279,19 @@ function renderHpBars() {
   }
 }
 
+// red edge pulse while your own base is below 25% HP
+function updateLowHpVignette() {
+  let frac = 1;
+  if (state.mode === 'team' && state.teams && state.yourTeam) {
+    const b = state.teams[state.yourTeam];
+    if (b && b.maxHp) frac = b.hp / b.maxHp;
+  } else {
+    const me = state.players.get(state.you);
+    if (me && me.maxHp) frac = me.hp / me.maxHp;
+  }
+  $('low-hp-vignette').classList.toggle('hidden', !(state.alive && frac > 0 && frac < 0.25));
+}
+
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -240,7 +308,115 @@ function updateCoins(coins) {
   refreshShopAffordability();
 }
 
-// ---------- MATH ZONE ----------
+// floating "+N" that drifts up from the coin display
+function spawnCoinPop(text) {
+  const rect = $('coin-display').getBoundingClientRect();
+  const el = document.createElement('div');
+  el.className = 'coin-pop';
+  el.textContent = text;
+  el.style.left = `${rect.left + rect.width / 2 - 20}px`;
+  el.style.top = `${rect.top - 6}px`;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1200);
+}
+
+// ---------- DEV MODE (hidden) ----------
+// Activated by tapping the coin display 20 times within 4 seconds.
+// No UI hints exposed to other players.
+(function initDevMode() {
+  const DEV_TAPS    = 20;
+  const DEV_WINDOW  = 4000; // ms
+  // PIN is stored XOR-obfuscated — not plaintext in source
+  // XOR key: 0x5A; digits: 0^0x5A, 3^0x5A, 8^0x5A, 2^0x5A, 1^0x5A
+  const _k = 0x5A;
+  const _p = [0x5A ^ 0x5A, 0x5A ^ 0x59, 0x5A ^ 0x52, 0x5A ^ 0x58, 0x5A ^ 0x5B];
+  // _p decodes to ['0','3','8','2','1'] -> '03821'
+  const DEV_PIN = _p.map((b) => String.fromCharCode(b + 48)).join('');
+
+  let tapTimes = [];
+  let devUnlocked = false;
+
+  const coinEl = $('coin-display');
+  coinEl.style.cursor = 'default';
+  coinEl.style.userSelect = 'none';
+
+  function openDevModal() {
+    $('dev-pin-input').value = '';
+    $('dev-pin-error').textContent = '';
+    $('dev-step-pin').classList.remove('hidden');
+    $('dev-step-coins').classList.add('hidden');
+    $('modal-dev').classList.remove('hidden');
+    setTimeout(() => $('dev-pin-input').focus(), 80);
+  }
+
+  function closeDevModal() {
+    $('modal-dev').classList.add('hidden');
+    tapTimes = [];
+  }
+
+  function showCoinStep() {
+    $('dev-step-pin').classList.add('hidden');
+    $('dev-coins-input').value = state.coins;
+    $('dev-coins-error').textContent = '';
+    $('dev-step-coins').classList.remove('hidden');
+    setTimeout(() => { $('dev-coins-input').select(); }, 80);
+  }
+
+  coinEl.addEventListener('click', () => {
+    const now = Date.now();
+    tapTimes.push(now);
+    tapTimes = tapTimes.filter((t) => now - t < DEV_WINDOW);
+    if (tapTimes.length >= DEV_TAPS) {
+      tapTimes = [];
+      openDevModal();
+    }
+  });
+
+  // PIN confirm
+  function checkPin() {
+    const val = $('dev-pin-input').value.trim();
+    if (val === DEV_PIN) {
+      $('dev-pin-error').textContent = '';
+      devUnlocked = true;
+      showCoinStep();
+    } else {
+      $('dev-pin-input').value = '';
+      $('dev-pin-error').textContent = 'Access denied';
+      $('dev-pin-input').focus();
+    }
+  }
+
+  $('dev-pin-ok').addEventListener('click', checkPin);
+  $('dev-pin-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') checkPin(); });
+  $('dev-pin-cancel').addEventListener('click', closeDevModal);
+
+  // Coin setter confirm
+  function applyCoins() {
+    const amt = parseInt($('dev-coins-input').value, 10);
+    if (isNaN(amt) || amt < 1 || amt > 999999) {
+      $('dev-coins-error').textContent = 'กรอกตัวเลข 1 - 999999';
+      return;
+    }
+    socket.emit('dev:set-coins', { pin: DEV_PIN, amount: amt }, (res) => {
+      if (res && res.ok) {
+        updateCoins(res.coins);
+        closeDevModal();
+        // tiny visual cheer
+        const el = $('coin-display');
+        el.style.transform = 'scale(1.3)';
+        setTimeout(() => (el.style.transform = ''), 300);
+      } else {
+        $('dev-coins-error').textContent = 'Server rejected request';
+      }
+    });
+  }
+
+  $('dev-coins-ok').addEventListener('click', applyCoins);
+  $('dev-coins-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') applyCoins(); });
+  $('dev-coins-cancel').addEventListener('click', closeDevModal);
+})();
+
+
 document.querySelectorAll('.level-btn').forEach((b) => {
   b.dataset.reward = b.querySelector('small').textContent; // remember original label for un-locking
   bindTap(b, () => requestQuestion(b.dataset.level));
@@ -265,7 +441,7 @@ function tickLevelLocks() {
 }
 
 function requestQuestion(level) {
-  if (!state.alive) return;
+  // eliminated players (solo) may keep answering for free practice — see submitAnswer()
   const remain = (state.levelLocks[level] || 0) - Date.now();
   if (remain > 0) {
     toast(`Lv. นี้ยังติดคูลดาวน์อีก ${Math.ceil(remain / 1000)} วิ ลองระดับอื่นได้เลย!`);
@@ -332,7 +508,12 @@ function submitAnswer(answer, btnEl) {
     const fb = $('feedback');
     if (res.correct) {
       if (btnEl) btnEl.classList.add('correct');
-      fb.textContent = `✅ ถูกต้อง! +${res.reward} เหรียญ`;
+      if (res.practice) {
+        fb.textContent = '✅ ถูกต้อง! (ฝึกซ้อมเล่นๆ ไม่ได้เหรียญ)';
+      } else {
+        fb.textContent = `✅ ถูกต้อง! +${res.reward} เหรียญ`;
+        spawnCoinPop(`+${res.reward}`);
+      }
       fb.className = 'feedback good';
       updateCoins(res.coins);
     } else {
@@ -399,7 +580,12 @@ function onShopTap(itemId) {
 
 function buy(itemId, targetId) {
   socket.emit('shop:buy', { item: itemId, targetId }, (res) => {
-    if (res.error) return toast(errMsg(res.error));
+    if (res.error) {
+      const msg = res.error === 'wall_cooldown' && res.remainSec
+        ? `กำแพงพังไปหยกๆ รอซื้อใหม่ได้ใน ${res.remainSec} วิ`
+        : errMsg(res.error);
+      return toast(msg);
+    }
     updateCoins(res.coins);
   });
 }
@@ -455,7 +641,9 @@ socket.on('events', (events) => {
         renderHpBars();
         if (ev.id === state.you) {
           state.alive = false;
-          $('dead-overlay').classList.remove('hidden');
+          $('shop-zone').classList.add('dead');
+          $('practice-badge').classList.remove('hidden');
+          toast('💀 คุณถูกกำจัดแล้ว! ดูเกมต่อได้ และยังฝึกทำโจทย์เล่นๆ ได้จนจบเกม', 4500);
         } else {
           toast(`💀 ${ev.name} ถูกกำจัดแล้ว!`);
         }
@@ -490,8 +678,7 @@ socket.on('sabotage', ({ type, duration, from }) => {
     toast(`🌀 ${from} ป่วนปุ่มตอบของคุณ!`);
     clearInterval(state.shuffleTimer);
     const until = Date.now() + duration * 1000;
-    state.shuffleTimer = setInterval(() => {
-      if (Date.now() > until) return clearInterval(state.shuffleTimer);
+    const shuffleChoices = () => {
       const choices = $('choices');
       const btns = [...choices.children];
       if (btns.length > 1) {
@@ -501,27 +688,73 @@ socket.on('sabotage', ({ type, duration, from }) => {
         }
         btns.forEach((b) => choices.appendChild(b));
       }
+    };
+    
+    // Shuffle immediately
+    shuffleChoices();
+    
+    // And keep shuffling periodically
+    state.shuffleTimer = setInterval(() => {
+      if (Date.now() > until) return clearInterval(state.shuffleTimer);
+      shuffleChoices();
     }, 650);
   }
 });
 
 // ---------- GAME OVER ----------
+function celebrate() {
+  const colors = ['#2563eb', '#f59e0b', '#16a34a', '#dc2626', '#7c3aed'];
+  for (let i = 0; i < 80; i++) {
+    const d = document.createElement('div');
+    d.className = 'confetti';
+    d.style.left = `${Math.random() * 100}vw`;
+    d.style.background = colors[i % colors.length];
+    d.style.animationDelay = `${Math.random() * 0.9}s`;
+    d.style.animationDuration = `${2.2 + Math.random() * 1.6}s`;
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 5000);
+  }
+}
+
+// leaderboard rows come pre-sorted from the server: solo by survival rank, team by MVP score
+function renderLeaderboard(rows, winningTeam) {
+  const wrap = $('end-leaderboard');
+  wrap.innerHTML = '';
+  rows.forEach((r, i) => {
+    const isMe = r.id === state.you;
+    const isWinTeam = state.mode === 'team' && winningTeam && r.team === winningTeam;
+    const row = document.createElement('div');
+    row.className = 'lb2-row' + (isMe ? ' me' : '') + (isWinTeam ? ' win' : '');
+    const rankLabel = state.mode === 'solo'
+      ? (r.rank === 1 ? '🏆' : `#${r.rank}`)
+      : (i === 0 ? '🏆' : `#${i + 1}`);
+    row.innerHTML =
+      `<div class="lb2-rank">${rankLabel}</div>` +
+      `<div class="lb2-name">${escapeHtml(r.name)}${isMe ? ' (คุณ)' : ''}</div>` +
+      `<div class="lb2-stats"><span>🪙${r.coinsEarned}</span><span>✅${r.correct}</span><span>🪖${r.unitsSent}</span></div>`;
+    wrap.appendChild(row);
+  });
+}
+
 socket.on('game:over', (result) => {
   Arena.stop();
+  setArenaFullscreen(false);
   clearInterval(state.lockTicker);
   clearInterval(state.shuffleTimer);
 
+  let won = false;
   let title, detail;
   if (result.type === 'team') {
     if (result.winner === 'draw') {
       title = '🤝 เสมอ!'; detail = 'ฐานทั้งสองทีมถูกทำลายพร้อมกัน';
     } else {
-      const won = result.winner === state.yourTeam;
+      won = result.winner === state.yourTeam;
       title = won ? '🏆 ทีมของคุณชนะ!' : '💔 ทีมของคุณแพ้';
       detail = `ทีม ${result.winner} ทำลายฐานฝ่ายตรงข้ามสำเร็จ`;
     }
   } else {
     if (result.winner && result.winner.id === state.you) {
+      won = true;
       title = '🏆 คุณคือผู้รอดชีวิตคนสุดท้าย!';
       detail = 'Last man standing — ยอดเยี่ยม!';
     } else if (result.winner) {
@@ -534,7 +767,10 @@ socket.on('game:over', (result) => {
   }
   $('end-title').textContent = title;
   $('end-detail').textContent = detail;
+  const winningTeam = result.type === 'team' && result.winner !== 'draw' ? result.winner : null;
+  renderLeaderboard(result.leaderboard || [], winningTeam);
   showScreen('screen-end');
+  if (won) celebrate();
 });
 
 bindTap($('btn-home'), () => location.reload());

@@ -6,10 +6,10 @@ const SHOP = {
   // speed = world-units/sec, dps = damage/sec vs units, detect = aggro radius
   drone:    { kind: 'unit',     name: 'Mini Drone',      cost: 30,  hp: 20,  dmg: 5,  speed: 30, dps: 8,  detect: 18 },
   mech:     { kind: 'unit',     name: 'Shield Mech',     cost: 100, hp: 120, dmg: 15, speed: 13, dps: 12, detect: 15 },
-  breaker:  { kind: 'unit',     name: 'Limit Breaker',   cost: 350, hp: 250, dmg: 40, speed: 18, dps: 25, detect: 14 },
+  breaker:  { kind: 'unit',     name: 'Limit Breaker',   cost: 300, hp: 260, dmg: 45, speed: 18, dps: 26, detect: 14 },
   // Defensive tactics
-  turret:   { kind: 'defense',  name: 'Laser Turret',    cost: 60,  duration: 15, dps: 15 },
-  firewall: { kind: 'defense',  name: 'Firewall Barrier',cost: 90,  hp: 80 },
+  turret:   { kind: 'defense',  name: 'Laser Turret',    cost: 70,  duration: 35, dps: 22 },
+  firewall: { kind: 'defense',  name: 'Firewall Barrier',cost: 75,  hp: 45, cooldown: 30 },
   repair:   { kind: 'defense',  name: 'Emergency Repair',cost: 200, healPct: 0.10 },
   // Hacker sabotage (attacks the enemy's math UI)
   fog:      { kind: 'sabotage', name: 'DDoS Fog',        cost: 120, duration: 6, targets: 3 },
@@ -17,12 +17,13 @@ const SHOP = {
 };
 
 const GAME = {
-  TEAM_BASE_HP: 1000,
+  TEAM_BASE_HP_PER_PLAYER: 60, // team base HP = this * players on that team
   SOLO_BASE_HP: 300,
   START_COINS: 50,
   TICK_MS: 250,
   MIN_PLAYERS: 2,
   MAX_PLAYERS: 46,
+  COUNTDOWN_MS: 3000, // pre-game "3, 2, 1" countdown before the tick loop starts
 };
 
 // 3D open arena — flat XZ plane centered at the origin (Y is up, client-side only).

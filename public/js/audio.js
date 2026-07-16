@@ -26,10 +26,10 @@ function ensureCtx() {
   masterGain.gain.value = muted ? 0 : 1;
   masterGain.connect(ctx.destination);
   musicGain = ctx.createGain();
-  musicGain.gain.value = 0.16;
+  musicGain.gain.value = 0.3;
   musicGain.connect(masterGain);
   sfxGain = ctx.createGain();
-  sfxGain.gain.value = 0.5;
+  sfxGain.gain.value = 0.85;
   sfxGain.connect(masterGain);
   return ctx;
 }
@@ -174,5 +174,17 @@ function stopMusic() {
   clearInterval(musicTimer);
   musicTimer = null;
 }
+
+// The home/lobby screens have no explicit "play" button to unlock audio from,
+// so kick off music on whatever the player touches first (tap, type, etc).
+function primeOnFirstInteraction() {
+  const start = () => {
+    unlock();
+    startMusic();
+  };
+  document.addEventListener('pointerdown', start, { once: true });
+  document.addEventListener('keydown', start, { once: true });
+}
+primeOnFirstInteraction();
 
 export const Audio = { unlock, setMuted, toggleMute, isMuted, play, startMusic, stopMusic };

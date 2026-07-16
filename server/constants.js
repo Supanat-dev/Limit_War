@@ -9,6 +9,8 @@ const SHOP = {
   breaker:  { kind: 'unit',     name: 'Limit Breaker',   cost: 300, hp: 260, dmg: 45, speed: 18, dps: 26, detect: 14 },
   // Defensive tactics
   turret:   { kind: 'defense',  name: 'Laser Turret',    cost: 70,  duration: 35, dps: 22 },
+  turret2:  { kind: 'defense',  name: 'Laser Turret Lv.2', cost: 140, duration: 35, dps: 50 },
+  turret3:  { kind: 'defense',  name: 'Laser Turret Lv.3', cost: 250, duration: 35, dps: 100 },
   firewall: { kind: 'defense',  name: 'Firewall Barrier',cost: 75,  hp: 45, cooldown: 30 },
   repair:   { kind: 'defense',  name: 'Emergency Repair',cost: 200, healPct: 0.10 },
   // Hacker sabotage (attacks the enemy's math UI)

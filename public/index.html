@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Math Action-Strategy — Limit Battle</title>
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
+
+  <button id="btn-mute" class="mute-btn" title="เปิด/ปิดเสียง">🔊</button>
 
   <!-- ========== HOME ========== -->
   <section id="screen-home" class="screen active">
@@ -140,8 +142,9 @@
   <div id="modal-target" class="modal hidden">
     <div class="modal-box">
       <h3 id="target-title">เลือกเป้าหมาย</h3>
+      <input id="target-search" type="text" placeholder="🔍 ค้นหาชื่อผู้เล่น..." autocomplete="off">
       <div id="target-list" class="target-list"></div>
-      <button id="btn-target-random" class="btn btn-outline">🎲 สุ่มเป้าหมาย</button>
+      <button id="btn-target-random" class="btn btn-primary target-random-btn">🎲 สุ่มเป้าหมาย (แนะนำ)</button>
       <button id="btn-target-cancel" class="btn btn-ghost">ยกเลิก</button>
     </div>
   </div>
@@ -171,8 +174,9 @@
           <li>🛸 <strong>Mini Drone:</strong> ถูกและเร็ว แต่เลือดน้อย</li>
           <li>🤖 <strong>Shield Mech:</strong> หุ่นเกราะหนา เดินช้า ใช้เป็นตัวแทงก์</li>
           <li>💥 <strong>Limit Breaker:</strong> บอสพลังทำลายล้างสูง! เลือดเยอะมาก</li>
-          <li>🔫 <strong>Laser Turret:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 35 วิ)</li>
-          <li>🧱 <strong>Firewall:</strong> กำแพงป้องกันฐาน บล็อกศัตรูไม่ให้เข้าถึงฐาน (หลังพัง รอ 30 วิ)</li>
+          <li>🔫 <strong>Laser Turret Lv.1-3:</strong> ป้อมปืนเลเซอร์ ยิงยูนิตศัตรูอัตโนมัติ (อยู่ได้ 35 วิ) เลเวลสูงจะยิ่งแรงและขนาดใหญ่ขึ้น</li>
+          <li>🛡️ <strong>Firewall Barrier:</strong> กำแพงกันฐาน มีเลือด 45 หน่วย (Cooldown 30 วิ)</li>
+          <li>🔧 <strong>Emergency Repair:</strong> ซ่อมฐานทันที 10%</li>
           <li>🌫️ <strong>DDoS Fog (ป่วน):</strong> สร้างหมอกบังโจทย์ฝ่ายตรงข้าม 6 วินาที</li>
           <li>🔄 <strong>Shuffle (ป่วน):</strong> สลับตำแหน่งปุ่มคำตอบฝ่ายตรงข้าม 5 วินาที</li>
         </ul>
@@ -188,6 +192,6 @@
   <script type="importmap">
     { "imports": { "three": "/vendor/three/three.module.min.js" } }
   </script>
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

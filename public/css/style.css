@@ -190,6 +190,23 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-row .bar-track { flex: 1.2; margin-top: 0; height: 6px; }
 
+/* sound on/off toggle — floats above every screen */
+.mute-btn {
+  position: fixed;
+  top: 10px; right: 10px;
+  z-index: 200;
+  width: 40px; height: 40px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--shadow);
+  font-size: 1.15rem;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mute-btn:active { transform: scale(0.94); }
+
 /* fullscreen toggle for the battle view */
 .arena-fs-btn {
   position: absolute;
@@ -414,6 +431,36 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 }
 .target-btn { display: flex; justify-content: space-between; align-items: center; }
 .target-btn small { color: var(--text-dim); }
+
+/* target picker search + random button — optimized for many players (30+) */
+#target-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  width: 100%;
+}
+#target-search:focus { border-color: var(--accent); outline: none; }
+
+.target-random-btn {
+  font-size: 1rem;
+  padding: 14px 18px;
+  animation: randomPulse 2.5s ease-in-out infinite;
+}
+@keyframes randomPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.25); }
+  50% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
+}
+
+/* make target modal taller on mobile for long player lists */
+@media (max-height: 700px) {
+  #modal-target .modal-box { max-height: 90vh; }
+  #modal-target .target-list { max-height: 35vh; }
+}
 
 .toast {
   position: fixed;

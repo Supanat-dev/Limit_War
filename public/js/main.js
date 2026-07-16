@@ -1,5 +1,6 @@
 // Client controller: socket wiring, UI state, math zone, shop, sabotage effects.
 import { Arena } from './arena3d.js?v=2';
+import { Audio } from './audio.js?v=1';
 
 const socket = io();
 
@@ -28,9 +29,11 @@ const SHOP_UI = {
   drone:    { icon: '🛸', desc: 'เร็ว เลือดน้อย' },
   mech:     { icon: '🤖', desc: 'ช้า เลือดหนา (แทงก์)' },
   breaker:  { icon: '💥', desc: 'บอส! ดาเมจฐานมหาศาล' },
-  turret:   { icon: '🔫', desc: 'ป้อมเลเซอร์ยิงศัตรู 15 วิ' },
-  firewall: { icon: '🧱', desc: 'กำแพงกันฐาน มีเลือดของตัวเอง อยู่จนกว่าจะพัง' },
-  repair:   { icon: '🔧', desc: 'ซ่อมฐานทันที +10%' },
+  turret:   { icon: '🔫', desc: 'ป้อมเลเซอร์ยิงศัตรู 35 วิ' },
+  turret2:  { icon: '🔫', desc: 'ป้อมเลเซอร์ Lv.2 แรงขึ้น 35 วิ' },
+  turret3:  { icon: '🔫', desc: 'ป้อมเลเซอร์ Lv.3 แรงสุด 35 วิ' },
+  firewall: { icon: '🛡️', desc: 'กำแพงป้องกันฐานทัพ 45 HP' },
+  repair:   { icon: '🔧', desc: 'ซ่อมแซมฐานทัพ 10%' },
   fog:      { icon: '🌫️', desc: 'เบลอโจทย์ศัตรู 6 วิ' },
   shuffle:  { icon: '🌀', desc: 'สลับปุ่มตอบของศัตรู 5 วิ' },
 };
@@ -82,8 +85,20 @@ const ERRORS = {
 };
 const errMsg = (e) => ERRORS[e] || 'เกิดข้อผิดพลาด: ' + e;
 
+// ---------- SOUND ----------
+function refreshMuteBtn() {
+  $('btn-mute').textContent = Audio.isMuted() ? '🔇' : '🔊';
+}
+refreshMuteBtn();
+bindTap($('btn-mute'), () => {
+  Audio.unlock();
+  Audio.toggleMute();
+  refreshMuteBtn();
+});
+
 // ---------- HOME ----------
 bindTap($('btn-create'), () => {
+  Audio.unlock();
   const name = $('name-input').value.trim();
   if (!name) return ($('home-error').textContent = 'กรุณาใส่ชื่อก่อน');
   socket.emit('room:create', { name }, (res) => {
@@ -94,6 +109,7 @@ bindTap($('btn-create'), () => {
 });
 
 bindTap($('btn-join'), () => {
+  Audio.unlock();
   const name = $('name-input').value.trim();
   const code = $('code-input').value.trim().toUpperCase();
   if (!name) return ($('home-error').textContent = 'กรุณาใส่ชื่อก่อน');
@@ -198,9 +214,11 @@ function runCountdown(totalMs, subtitle) {
 socket.on('game:go', () => {
   clearTimeout(countdownTimer);
   $('countdown-overlay').classList.add('hidden');
+  Audio.play('go');
 });
 
 socket.on('game:start', (g) => {
+  Audio.startMusic();
   state.mode = g.mode;
   state.shop = g.shop;
   state.coins = g.coins;
@@ -507,6 +525,7 @@ function submitAnswer(answer, btnEl) {
 
     const fb = $('feedback');
     if (res.correct) {
+      Audio.play('correct');
       if (btnEl) btnEl.classList.add('correct');
       if (res.practice) {
         fb.textContent = '✅ ถูกต้อง! (ฝึกซ้อมเล่นๆ ไม่ได้เหรียญ)';
@@ -517,6 +536,7 @@ function submitAnswer(answer, btnEl) {
       fb.className = 'feedback good';
       updateCoins(res.coins);
     } else {
+      Audio.play('wrong');
       if (btnEl) btnEl.classList.add('wrong');
       fb.innerHTML = res.correctAnswerTex !== undefined
         ? `❌ ผิด! คำตอบคือ ${texHtml(res.correctAnswerTex, false)}`
@@ -586,28 +606,48 @@ function buy(itemId, targetId) {
         : errMsg(res.error);
       return toast(msg);
     }
+    Audio.play('buy');
     updateCoins(res.coins);
   });
 }
 
-// target picker (solo mode)
+// target picker (solo mode) with live search
 function openTargetModal(itemId) {
   const modal = $('modal-target');
   const list = $('target-list');
+  const search = $('target-search');
   $('target-title').textContent = `เลือกเป้าหมายสำหรับ ${state.shop[itemId].name}`;
   list.innerHTML = '';
+  search.value = '';
 
   const enemies = [...state.players.values()]
     .filter((p) => p.alive && p.id !== state.you)
     .sort((a, b) => b.hp - a.hp);
 
-  for (const p of enemies) {
-    const btn = document.createElement('button');
-    btn.className = 'btn target-btn';
-    btn.innerHTML = `<span>${escapeHtml(p.name)}</span><small>❤️ ${Math.ceil(p.hp)}</small>`;
-    bindTap(btn, () => { closeTargetModal(); buy(itemId, p.id); });
-    list.appendChild(btn);
+  function renderEnemies(filter) {
+    list.innerHTML = '';
+    const filtered = filter
+      ? enemies.filter((p) => p.name.toLowerCase().includes(filter.toLowerCase()))
+      : enemies;
+    for (const p of filtered) {
+      const btn = document.createElement('button');
+      btn.className = 'btn target-btn';
+      btn.innerHTML = `<span>${escapeHtml(p.name)}</span><small>❤️ ${Math.ceil(p.hp)}</small>`;
+      bindTap(btn, () => { closeTargetModal(); buy(itemId, p.id); });
+      list.appendChild(btn);
+    }
+    if (!filtered.length) {
+      const empty = document.createElement('p');
+      empty.className = 'hint';
+      empty.textContent = 'ไม่พบผู้เล่นที่ตรงกัน';
+      list.appendChild(empty);
+    }
   }
+
+  renderEnemies('');
+
+  // live search filter
+  search.oninput = () => renderEnemies(search.value.trim());
 
   const randomBtn = $('btn-target-random');
   const newRandom = randomBtn.cloneNode(true); // clear old bindings
@@ -615,8 +655,13 @@ function openTargetModal(itemId) {
   bindTap(newRandom, () => { closeTargetModal(); buy(itemId, 'random'); });
 
   modal.classList.remove('hidden');
+  // auto-focus search on desktop; skip on mobile to avoid unwanted keyboard popup
+  if (window.innerWidth > 640) setTimeout(() => search.focus(), 80);
 }
-function closeTargetModal() { $('modal-target').classList.add('hidden'); }
+function closeTargetModal() {
+  $('modal-target').classList.add('hidden');
+  $('target-search').value = '';
+}
 bindTap($('btn-target-cancel'), closeTargetModal);
 
 // ---------- SERVER EVENTS ----------
@@ -624,6 +669,12 @@ socket.on('events', (events) => {
   for (const ev of events) {
     Arena.handleEvent(ev);
     switch (ev.t) {
+      case 'combat:start':
+        Audio.play('hit');
+        break;
+      case 'unit:die':
+        Audio.play('unitDeath');
+        break;
       case 'base:hp': {
         if (state.mode === 'team') {
           if (state.teams[ev.defender]) state.teams[ev.defender].hp = ev.hp;
@@ -632,7 +683,12 @@ socket.on('events', (events) => {
           if (p) p.hp = ev.hp;
         }
         renderHpBars();
-        if (ev.heal) toast('🔧 ฐานได้รับการซ่อมแซม!');
+        const isMyBase = ev.defender === state.you || (state.mode === 'team' && ev.defender === state.yourTeam);
+        if (ev.heal) {
+          if (isMyBase) { toast('🔧 ฐานได้รับการซ่อมแซม!'); Audio.play('baseHeal'); }
+        } else if (isMyBase) {
+          Audio.play('baseDamage');
+        }
         break;
       }
       case 'player:eliminated': {
@@ -641,6 +697,7 @@ socket.on('events', (events) => {
         renderHpBars();
         if (ev.id === state.you) {
           state.alive = false;
+          Audio.play('eliminate');
           $('shop-zone').classList.add('dead');
           $('practice-badge').classList.remove('hidden');
           toast('💀 คุณถูกกำจัดแล้ว! ดูเกมต่อได้ และยังฝึกทำโจทย์เล่นๆ ได้จนจบเกม', 4500);
@@ -658,17 +715,19 @@ socket.on('events', (events) => {
       case 'wall:spawn':
         toast(`🧱 ${ev.ownerName} วางกำแพงป้องกัน! (${ev.hp} HP)`, 1500);
         break;
-      case 'wall:destroyed':
-        toast(ev.defender === state.you || (state.mode === 'team' && ev.defender === state.yourTeam)
-          ? '🧱 กำแพงของคุณถูกทำลายแล้ว!'
-          : '🧱 กำแพงศัตรูถูกทำลายแล้ว!', 1500);
+      case 'wall:destroyed': {
+        const isMyBase = ev.defender === state.you || (state.mode === 'team' && ev.defender === state.yourTeam);
+        if (isMyBase) Audio.play('wallBreak');
+        toast(isMyBase ? '🧱 กำแพงของคุณถูกทำลายแล้ว!' : '🧱 กำแพงศัตรูถูกทำลายแล้ว!', 1500);
         break;
+      }
     }
   }
 });
 
 // sabotage effects hitting ME
 socket.on('sabotage', ({ type, duration, from }) => {
+  Audio.play('sabotageAlert');
   if (type === 'fog') {
     $('math-zone').classList.add('fogged');
     clearTimeout(state.fogTimer);
@@ -738,6 +797,7 @@ function renderLeaderboard(rows, winningTeam) {
 
 socket.on('game:over', (result) => {
   Arena.stop();
+  Audio.stopMusic();
   setArenaFullscreen(false);
   clearInterval(state.lockTicker);
   clearInterval(state.shuffleTimer);
@@ -770,6 +830,7 @@ socket.on('game:over', (result) => {
   const winningTeam = result.type === 'team' && result.winner !== 'draw' ? result.winner : null;
   renderLeaderboard(result.leaderboard || [], winningTeam);
   showScreen('screen-end');
+  Audio.play(result.type === 'team' && result.winner === 'draw' ? 'draw' : (won ? 'win' : 'lose'));
   if (won) celebrate();
 });
 

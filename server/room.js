@@ -86,14 +86,19 @@ class Room {
       this.basePos.set('A', { x: -ARENA.TEAM_BASE_X, z: 0 });
       this.basePos.set('B', { x: ARENA.TEAM_BASE_X, z: 0 });
     } else {
-      // solo: bases evenly spaced on a circle
+      // solo: bases evenly spaced on a circle — scale radius so bases never overlap
+      // Each base needs ~45 units of arc length to avoid visual overlap
+      // (baseRadius 10 + wallRadius 20 + margin on each side)
+      const minSpacing = 45;
+      const dynamicRadius = Math.max(ARENA.SOLO_RADIUS, (list.length * minSpacing) / (2 * Math.PI));
+      this.soloRadius = dynamicRadius;
       list.forEach((p, i) => {
         p.baseHp = GAME.SOLO_BASE_HP;
         p.maxBaseHp = GAME.SOLO_BASE_HP;
         const a = (i / list.length) * Math.PI * 2;
         this.basePos.set(p.id, {
-          x: Math.round(Math.cos(a) * ARENA.SOLO_RADIUS * 100) / 100,
-          z: Math.round(Math.sin(a) * ARENA.SOLO_RADIUS * 100) / 100,
+          x: Math.round(Math.cos(a) * dynamicRadius * 100) / 100,
+          z: Math.round(Math.sin(a) * dynamicRadius * 100) / 100,
         });
       });
     }
@@ -103,8 +108,13 @@ class Room {
       hp: p.baseHp, maxHp: p.maxBaseHp, alive: true,
     }));
 
+    // dynamic arena size: expand when solo radius grows beyond the default
+    const arenaSize = this.mode === 'solo' && this.soloRadius
+      ? Math.max(ARENA.SIZE, this.soloRadius * 2 + 40)
+      : ARENA.SIZE;
+
     const arena = {
-      size: ARENA.SIZE,
+      size: arenaSize,
       baseRadius: ARENA.BASE_RADIUS,
       wallRadius: ARENA.WALL_RADIUS,
       combatRadius: ARENA.COMBAT_RADIUS,
@@ -131,7 +141,13 @@ class Room {
       this.countdownTimer = null;
       this.state = 'playing';
       this.io.to(this.code).emit('game:go');
-      this.loop = setInterval(() => this.tick(), GAME.TICK_MS);
+      this.loop = setInterval(() => {
+        try {
+          this.tick();
+        } catch (err) {
+          console.error(`[room ${this.code}] tick error`, err);
+        }
+      }, GAME.TICK_MS);
     }, GAME.COUNTDOWN_MS);
     return { ok: true };
   }
@@ -252,11 +268,12 @@ class Room {
         defender = t.id;
       }
       this.spawnUnit(p, itemId, item, defender, events);
-    } else if (itemId === 'turret') {
+    } else if (itemId.startsWith('turret')) {
       const defender = this.mode === 'team' ? p.team : p.id;
       const id = `t${unitIdCounter++}`;
       this.turrets.push({ id, defender, dps: item.dps, expiresAt: Date.now() + item.duration * 1000 });
-      events.push({ t: 'turret:spawn', id, defender, duration: item.duration, ownerName: p.name });
+      const level = itemId === 'turret3' ? 3 : (itemId === 'turret2' ? 2 : 1);
+      events.push({ t: 'turret:spawn', id, defender, duration: item.duration, ownerName: p.name, level });
     } else if (itemId === 'firewall') {
       const defender = this.mode === 'team' ? p.team : p.id;
       if (this.walls.has(defender)) return { error: 'wall_exists' };
@@ -414,11 +431,17 @@ class Room {
       if (u.targetId && !this.units.has(u.targetId)) { u.targetId = null; u.state = 'MOVE'; }
     }
 
-    // --- compact position sync so clients can correct drift ---
+    // --- compact position sync — send numeric IDs (strip 'u' prefix) to reduce payload ~25% ---
     if (this.units.size) {
       const snap = [];
       for (const u of this.units.values()) {
-        snap.push([u.id, Math.round(u.x * 10) / 10, Math.round(u.z * 10) / 10, Math.round(u.hp), u.targetId || 0]);
+        snap.push([
+          parseInt(u.id.slice(1), 10),
+          Math.round(u.x * 10) / 10,
+          Math.round(u.z * 10) / 10,
+          Math.round(u.hp),
+          u.targetId ? parseInt(u.targetId.slice(1), 10) : 0,
+        ]);
       }
       events.push({ t: 'sync', units: snap });
     }

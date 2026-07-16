@@ -277,12 +277,25 @@ function removeUnit(id, explodeAt) {
 function addTurret(ev) {
   const basePos = bases.get(ev.defender);
   if (!basePos) return;
+
+  const colors = {
+    1: 0xef4444, // Red
+    2: 0xf59e0b, // Orange
+    3: 0xa855f7  // Purple
+  };
+  const c = colors[ev.level] || colors[1];
+
   const group = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x374151, flatShading: true, roughness: 0.6 });
   const stand = new THREE.Mesh(new THREE.CylinderGeometry(3, 4.2, 6, 6), mat);
   stand.position.y = 3;
+  
+  // Make higher level turrets slightly larger
+  const scale = 1 + (ev.level - 1) * 0.15;
+  group.scale.set(scale, scale, scale);
+
   const head = new THREE.Mesh(new THREE.SphereGeometry(2.8, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.5 }));
+    new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.5 }));
   head.position.y = 7.5;
   group.add(stand, head);
 
@@ -295,13 +308,13 @@ function addTurret(ev) {
 
   const laser = new THREE.Line(
     new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineBasicMaterial({ color: COLORS.laser, transparent: true, opacity: 0.85 })
+    new THREE.LineBasicMaterial({ color: c, transparent: true, opacity: 0.85 })
   );
   laser.visible = false;
   laser.frustumCulled = false;
   scene.add(laser);
 
-  turrets.set(ev.id, { group, laser, defender: ev.defender, x, z, headY: 7.5 });
+  turrets.set(ev.id, { group, laser, defender: ev.defender, x, z, headY: 7.5 * scale });
 }
 
 function removeTurret(id) {
@@ -599,13 +612,13 @@ export const Arena = {
         break;
       }
 
-      case 'sync': { // [id, x, z, hp, targetId|0]
-        for (const [id, x, z, hp, target] of ev.units) {
-          const u = units.get(id);
+      case 'sync': { // [numId, x, z, hp, numTargetId] — numeric IDs, prefix 'u' to match unit keys
+        for (const [nid, x, z, hp, ntarget] of ev.units) {
+          const u = units.get(`u${nid}`);
           if (!u) continue;
           u.sx = x; u.sz = z; u.hp = hp;
-          u.targetId = target || null;
-          if (!target && u.state === 'ATTACK') u.state = 'MOVE';
+          u.targetId = ntarget ? `u${ntarget}` : null;
+          if (!ntarget && u.state === 'ATTACK') u.state = 'MOVE';
         }
         break;
       }

@@ -4,6 +4,8 @@
 // plays (browsers block audio until then).
 
 const MUTE_KEY = 'lw_muted';
+// overall loudness multiplier applied at the master bus (SFX + music both pass through it)
+const MASTER_VOLUME = 1.8;
 
 let ctx = null;
 let masterGain = null;
@@ -23,13 +25,13 @@ function ensureCtx() {
   if (!Ctor) return null;
   ctx = new Ctor();
   masterGain = ctx.createGain();
-  masterGain.gain.value = muted ? 0 : 1;
+  masterGain.gain.value = muted ? 0 : MASTER_VOLUME;
   masterGain.connect(ctx.destination);
   musicGain = ctx.createGain();
-  musicGain.gain.value = 0.3;
+  musicGain.gain.value = 0.4;
   musicGain.connect(masterGain);
   sfxGain = ctx.createGain();
-  sfxGain.gain.value = 0.85;
+  sfxGain.gain.value = 1.0;
   sfxGain.connect(masterGain);
   return ctx;
 }
@@ -42,7 +44,7 @@ function unlock() {
 function setMuted(v) {
   muted = v;
   localStorage.setItem(MUTE_KEY, v ? '1' : '0');
-  if (masterGain) masterGain.gain.setTargetAtTime(v ? 0 : 1, ctx.currentTime, 0.05);
+  if (masterGain) masterGain.gain.setTargetAtTime(v ? 0 : MASTER_VOLUME, ctx.currentTime, 0.05);
 }
 function toggleMute() { setMuted(!muted); return muted; }
 function isMuted() { return muted; }

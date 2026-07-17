@@ -363,6 +363,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
   -webkit-overflow-scrolling: touch;
 }
 .shop-card {
+  position: relative;
   flex: 0 0 auto;
   width: 108px;
   background: var(--bg);
@@ -385,6 +386,21 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .shop-card .price { font-size: 0.78rem; font-weight: 800; color: var(--accent-2); }
 .shop-card .desc { font-size: 0.6rem; color: var(--text-dim); text-align: center; line-height: 1.1; }
 .shop-card.unaffordable { opacity: 0.45; }
+.shop-card.cooldown { opacity: 0.55; }
+.shop-card .cd-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  background: rgba(15, 23, 42, 0.55);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  pointer-events: none;
+}
 
 /* ============ Overlays / modal / toast ============ */
 

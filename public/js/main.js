@@ -19,6 +19,7 @@ const state = {
   currentQid: null,
   currentQuestionLevel: null,
   levelLocks: { 1: 0, 2: 0, 3: 0, type: 0 }, // per-level cooldown timestamps
+  itemCooldowns: {}, // itemId -> expiry ms — per-player shop cooldown (repair/fog/shuffle)
   lockTicker: null,
   shuffleTimer: null,
   fogTimer: null,
@@ -33,9 +34,9 @@ const SHOP_UI = {
   turret2:  { icon: '🔫', desc: 'ป้อมเลเซอร์ Lv.2 แรงขึ้น 35 วิ' },
   turret3:  { icon: '🔫', desc: 'ป้อมเลเซอร์ Lv.3 แรงสุด 35 วิ' },
   firewall: { icon: '🛡️', desc: 'กำแพงป้องกันฐานทัพ 45 HP' },
-  repair:   { icon: '🔧', desc: 'ซ่อมแซมฐานทัพ 10%' },
-  fog:      { icon: '🌫️', desc: 'เบลอโจทย์ศัตรู 6 วิ' },
-  shuffle:  { icon: '🌀', desc: 'สลับปุ่มตอบของศัตรู 5 วิ' },
+  repair:   { icon: '🔧', desc: 'ซ่อมแซมฐานทัพ 10% (คูลดาวน์ 15 วิ)' },
+  fog:      { icon: '🌫️', desc: 'เบลอโจทย์ศัตรู 1 คน 6 วิ (คูลดาวน์ 15 วิ)' },
+  shuffle:  { icon: '🌀', desc: 'สลับปุ่มตอบศัตรู 1 คน 5 วิ (คูลดาวน์ 15 วิ)' },
 };
 const OFFENSIVE = ['drone', 'mech', 'breaker'];
 const TARGETED_SABOTAGE = ['fog', 'shuffle'];
@@ -82,6 +83,8 @@ const ERRORS = {
   wall_exists: 'กำแพงยังไม่พัง วางซ้ำไม่ได้ตอนนี้',
   wall_cooldown: 'กำแพงพังไปหยกๆ ต้องรอก่อน!',
   hp_full: 'เลือดเต็มแล้ว ไม่ต้องซ่อม!',
+  turret_limit: 'ป้อมเลเซอร์ระดับนี้ครบ 5 แล้ว รอให้หมดเวลาก่อน',
+  item_cooldown: 'ยังติดคูลดาวน์อยู่ รอสักครู่',
 };
 const errMsg = (e) => ERRORS[e] || 'เกิดข้อผิดพลาด: ' + e;
 
@@ -228,6 +231,7 @@ socket.on('game:start', (g) => {
   state.currentQid = null;
   state.currentQuestionLevel = null;
   state.levelLocks = { 1: 0, 2: 0, 3: 0, type: 0 };
+  state.itemCooldowns = {};
   state.players.clear();
   for (const p of g.players) state.players.set(p.id, { ...p });
   const me = state.players.get(state.you);
@@ -253,7 +257,7 @@ socket.on('game:start', (g) => {
   showScreen('screen-game');
 
   clearInterval(state.lockTicker);
-  state.lockTicker = setInterval(tickLevelLocks, 300);
+  state.lockTicker = setInterval(() => { tickLevelLocks(); tickShopCooldowns(); }, 300);
 
   const subtitle = g.mode === 'team'
     ? `ทีมของคุณ: ${state.yourTeam === 'A' ? '🔵 ทีม A' : '🟠 ทีม B'}`
@@ -458,6 +462,28 @@ function tickLevelLocks() {
   });
 }
 
+// paints a countdown badge on shop cards whose item is on its per-player cooldown
+function tickShopCooldowns() {
+  const now = Date.now();
+  document.querySelectorAll('.shop-card').forEach((card) => {
+    const id = card.dataset.item;
+    const remain = (state.itemCooldowns[id] || 0) - now;
+    let badge = card.querySelector('.cd-badge');
+    if (remain > 0) {
+      card.classList.add('cooldown');
+      if (!badge) {
+        badge = document.createElement('div');
+        badge.className = 'cd-badge';
+        card.appendChild(badge);
+      }
+      badge.textContent = `🔒${Math.ceil(remain / 1000)}s`;
+    } else if (card.classList.contains('cooldown')) {
+      card.classList.remove('cooldown');
+      if (badge) badge.remove();
+    }
+  });
+}
+
 function requestQuestion(level) {
   // eliminated players (solo) may keep answering for free practice — see submitAnswer()
   const remain = (state.levelLocks[level] || 0) - Date.now();
@@ -592,8 +618,14 @@ function onShopTap(itemId) {
   const item = state.shop[itemId];
   if (item.cost > state.coins) return toast('เหรียญไม่พอ! ตอบโจทย์เพิ่มก่อน');
 
-  const needsTarget = state.mode === 'solo' &&
-    (OFFENSIVE.includes(itemId) || TARGETED_SABOTAGE.includes(itemId));
+  // block while this item is still on its per-player cooldown
+  const cdRemain = (state.itemCooldowns[itemId] || 0) - Date.now();
+  if (cdRemain > 0) return toast(`${item.name} ยังติดคูลดาวน์อีก ${Math.ceil(cdRemain / 1000)} วิ`);
+
+  // sabotage always needs a single target (solo + team); offensive units only in solo
+  const needsTarget =
+    (state.mode === 'solo' && (OFFENSIVE.includes(itemId) || TARGETED_SABOTAGE.includes(itemId))) ||
+    (state.mode === 'team' && TARGETED_SABOTAGE.includes(itemId));
   if (needsTarget) return openTargetModal(itemId);
   buy(itemId);
 }
@@ -601,12 +633,21 @@ function onShopTap(itemId) {
 function buy(itemId, targetId) {
   socket.emit('shop:buy', { item: itemId, targetId }, (res) => {
     if (res.error) {
+      if (res.error === 'item_cooldown' && res.remainSec) {
+        state.itemCooldowns[itemId] = Date.now() + res.remainSec * 1000; // sync from server
+        tickShopCooldowns();
+        return toast(`${state.shop[itemId].name} ยังติดคูลดาวน์อีก ${res.remainSec} วิ`);
+      }
       const msg = res.error === 'wall_cooldown' && res.remainSec
         ? `กำแพงพังไปหยกๆ รอซื้อใหม่ได้ใน ${res.remainSec} วิ`
         : errMsg(res.error);
       return toast(msg);
     }
     Audio.play('buy');
+    if (res.cooldownSec) {
+      state.itemCooldowns[itemId] = Date.now() + res.cooldownSec * 1000;
+      tickShopCooldowns();
+    }
     updateCoins(res.coins);
   });
 }
@@ -621,7 +662,8 @@ function openTargetModal(itemId) {
   search.value = '';
 
   const enemies = [...state.players.values()]
-    .filter((p) => p.alive && p.id !== state.you)
+    .filter((p) => p.alive && p.id !== state.you &&
+      (state.mode === 'team' ? p.team !== state.yourTeam : true))
     .sort((a, b) => b.hp - a.hp);
 
   function renderEnemies(filter) {

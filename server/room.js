@@ -44,6 +44,7 @@ class Room {
       maxBaseHp: 0,
       alive: true,
       locks: { 1: 0, 2: 0, 3: 0, type: 0 }, // per-level cooldown — locking one level leaves others playable
+      itemCooldowns: {}, // itemId -> expiry ms — per-player shop cooldown (repair/fog/shuffle)
       question: null, // { public, secret }
       stats: { correct: 0, wrong: 0, coinsEarned: 0, unitsSent: 0 },
     });
@@ -256,6 +257,13 @@ class Room {
     if (!p || !item || this.state !== 'playing' || !p.alive) return { error: 'invalid' };
     if (p.coins < item.cost) return { error: 'not_enough_coins' };
 
+    // per-player use cooldown (repair/fog/shuffle) — tracked on the player, never team-wide.
+    // firewall keeps its own separate cooldown mechanic (post-destruction), so it's excluded here.
+    if (item.cooldown && itemId !== 'firewall') {
+      const until = p.itemCooldowns[itemId] || 0;
+      if (Date.now() < until) return { error: 'item_cooldown', itemId, remainSec: Math.ceil((until - Date.now()) / 1000) };
+    }
+
     const events = [];
 
     if (item.kind === 'unit') {
@@ -270,8 +278,14 @@ class Room {
       this.spawnUnit(p, itemId, item, defender, events);
     } else if (itemId.startsWith('turret')) {
       const defender = this.mode === 'team' ? p.team : p.id;
+      // per-player cap: at most `item.limit` active turrets of this level owned by this player
+      const now = Date.now();
+      const active = this.turrets.filter(
+        (t) => t.ownerId === p.id && t.type === itemId && t.expiresAt > now
+      ).length;
+      if (item.limit && active >= item.limit) return { error: 'turret_limit', limit: item.limit };
       const id = `t${unitIdCounter++}`;
-      this.turrets.push({ id, defender, dps: item.dps, expiresAt: Date.now() + item.duration * 1000 });
+      this.turrets.push({ id, ownerId: p.id, type: itemId, defender, dps: item.dps, expiresAt: now + item.duration * 1000 });
       const level = itemId === 'turret3' ? 3 : (itemId === 'turret2' ? 2 : 1);
       events.push({ t: 'turret:spawn', id, defender, duration: item.duration, ownerName: p.name, level });
     } else if (itemId === 'firewall') {
@@ -294,16 +308,12 @@ class Room {
         events.push({ t: 'base:hp', defender: p.id, hp: p.baseHp, maxHp: p.maxBaseHp, heal: true });
       }
     } else if (itemId === 'fog' || itemId === 'shuffle') {
-      let victims;
-      if (this.mode === 'solo') {
-        const t = this.resolveTarget(p, targetId);
-        if (!t) return { error: 'no_target' };
-        victims = [t];
-      } else {
-        const enemies = this.enemiesOf(p).sort(() => Math.random() - 0.5);
-        victims = enemies.slice(0, item.targets || 3);
-        if (!victims.length) return { error: 'no_target' };
-      }
+      // single target in both modes — buyer chose a specific enemy or 'random'.
+      // In team mode resolveTarget()/enemiesOf() already restrict to the opposing team,
+      // so only that one player is hit, never the whole team.
+      const t = this.resolveTarget(p, targetId);
+      if (!t) return { error: 'no_target' };
+      const victims = [t];
       for (const v of victims) {
         this.io.to(v.id).emit('sabotage', { type: itemId, duration: item.duration, from: p.name });
       }
@@ -315,8 +325,12 @@ class Room {
 
     if (item.kind === 'unit') p.stats.unitsSent++;
     p.coins -= item.cost;
+    // arm the per-player use cooldown now that the purchase went through
+    if (item.cooldown && itemId !== 'firewall') {
+      p.itemCooldowns[itemId] = Date.now() + item.cooldown * 1000;
+    }
     if (events.length) this.io.to(this.code).emit('events', events);
-    return { ok: true, coins: p.coins };
+    return { ok: true, coins: p.coins, cooldownSec: (item.cooldown && itemId !== 'firewall') ? item.cooldown : 0 };
   }
 
   // ---------- tick loop (positional simulation) ----------

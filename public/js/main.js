@@ -1,6 +1,6 @@
 // Client controller: socket wiring, UI state, math zone, shop, sabotage effects.
 import { Arena } from './arena3d.js?v=2';
-import { Audio } from './audio.js?v=2';
+import { Audio } from './audio.js?v=3';
 
 const socket = io();
 
